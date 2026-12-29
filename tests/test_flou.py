@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 
 from depoli_capture import flou, geometrie, objets as ob
-from tests.images import ZONE, bits, decoupe, page
+from tests.images import ZONE, bits, decoupe, page, taille_texte, texte_pango
 
 ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"
 JEUX = ((("white"), (20, 20, 20)), ((32, 34, 38), (225, 225, 225)),
@@ -40,7 +40,7 @@ class Flou(unittest.TestCase):
     def test_c2_05_fuite_mesuree_sur_le_programme(self):
         alphabet = string.ascii_letters + string.digits
         for fond, encre in JEUX:
-            for longueur, limite in ((4, 1.1), (10, 0.0), (16, 0.0)):
+            for longueur, limite in ((4, 0.0), (10, 0.0), (16, 0.0)):
                 r = random.Random(longueur)
                 etats = collections.Counter(
                     flou.etat(decoupe(page("".join(r.choices(alphabet, k=longueur)), fond, encre)))
@@ -70,15 +70,49 @@ class Flou(unittest.TestCase):
                 self.assertGreater(retrouves(temoin, temoin), 150)
                 self.assertLessEqual(retrouves(aveugle, cibles), 4)
 
-    def test_c2_05_gros_carreaux_par_les_deux_decomptes(self):
-        bruit = Image.effect_noise((300, 260), 90).convert("RGB")
-        p = flou.palette(bruit)
-        attendu = flou._comptes(bruit, p)
-        ancien, flou.UNIQUES = flou.UNIQUES, 16
-        try:
-            self.assertEqual(flou._comptes(bruit, p), attendu)
-        finally:
-            flou.UNIQUES = ancien
+    def test_c2_05_aucune_fuite_du_texte_quelles_que_soient_police_longueur_et_marges(self):
+        """Le rendu du poste (Pango, sous-pixels) et des rectangles serrés, là où la quantité d'encre varie."""
+        jeux = (("Ubuntu 10", (1, 1, 1), (0.45, 0.45, 0.45), string.digits),
+                ("DejaVu Sans 11", (1, 1, 1), (0.13, 0.13, 0.13), string.ascii_letters + string.digits),
+                ("Ubuntu Bold 10", (0.13, 0.13, 0.15), (0.88, 0.88, 0.88), string.ascii_letters + string.digits),
+                ("DejaVu Sans Mono 10", (1, 1, 1), (0.1, 0.35, 0.8), string.digits))
+        for police, fond, encre, alphabet in jeux:
+            for sous_pixels in (True, False):
+                for longueur in (4, 16):
+                    essais = mots(60, longueur, 3, alphabet)
+                    large, haut = taille_texte(essais, police, sous_pixels)
+                    pages = [texte_pango(t, police, fond, encre, (large + 140, haut + 50), (60, 25), sous_pixels)
+                             for t in essais]
+                    for mx, my in ((0, -3), (3, 0), (20, 8), (50, 20)):
+                        zone = (60 - mx, 25 - my, 60 + large + mx, 25 + haut + my)
+                        with self.subTest(police=police, sous_pixels=sous_pixels, longueur=longueur, marges=(mx, my)):
+                            self.assertEqual(len({flou.etat(im.crop(zone)) for im in pages}), 1)
+
+    def test_c2_05_deux_reponses_de_longueur_differente(self):
+        for paire in (("oui", "non"), ("Positif", "Négatif"), ("true", "false"), ("Favorable", "Défavorable")):
+            for largeur in (40, 80, 160):
+                for haut in (18, 30):
+                    etats = {flou.etat(texte_pango(t, "Ubuntu 10", (1, 1, 1), (0.13, 0.13, 0.13), (260, 60), (16, 20))
+                                       .crop((10, 14, 10 + largeur, 14 + haut))) for t in paire}
+                    with self.subTest(paire=paire, largeur=largeur, haut=haut):
+                        self.assertEqual(len(etats), 1)
+
+    def test_c2_05_gros_chiffres(self):
+        for corps in (30, 60, 120, 240):
+            for gras in ("", "Bold "):
+                pages = {flou.etat(texte_pango(f"{k:02}", f"DejaVu Sans {gras}{corps * 72 // 96}", (1, 1, 1),
+                                               (0.08, 0.08, 0.08), (int(corps * 1.44) + 20, int(corps * 1.2)), (10, 0)))
+                         for k in range(0, 100, 3)}
+                with self.subTest(corps=corps, gras=gras):
+                    self.assertEqual(len(pages), 1)
+
+    def test_une_grande_surface_donne_sa_couleur(self):
+        """Le flou suit les couleurs du dessous : un aplat étendu y paraît, à sa place."""
+        im = Image.new("RGB", (300, 120), "white")
+        im.paste((255, 230, 0), (150, 0, 300, 120))
+        sortie = np.asarray(flou.flouter(im, 10, 1), float)
+        self.assertGreater(sortie[:, :60, 2].mean(), 200)
+        self.assertLess(sortie[:, 240:, 2].mean(), 110)
 
 
 class Couverture(unittest.TestCase):

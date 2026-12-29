@@ -2,90 +2,116 @@
 
 La sortie ne dépend que de l'état de la zone (palette, parts par grand carreau) et d'un tirage.
 """
+import colorsys
 import math
 import random
 
-from PIL import Image, ImageMath
+from PIL import Image, ImageChops, ImageFilter, ImageMath
 
 PAS = 51            # palette arrondie à 6 valeurs par canal
 COTE = 52           # côté minimal d'un grand carreau
 G = 3               # grands carreaux par côté, au plus
 MINI = 0.25         # part à partir de laquelle un carreau retient une couleur
 CRANS = 2           # parts arrondies par moitiés
-UNIQUES = 40000     # au-delà, le décompte passe par ImageMath
+PLEIN = 9           # côté minimal, en pixels, d'une surface retenue
+PLUS_LARGE = 3      # et au moins cette fraction du petit côté de la zone
+ETENDUE = 0.08      # part de la zone qu'une surface doit couvrir
+LOIN = 80 ** 2      # écart au carré à partir duquel deux couleurs sont distinctes
+TEINTES = ((204, 51, 51), (204, 204, 51), (51, 204, 51), (51, 204, 204), (51, 51, 204), (204, 51, 204))
 
 
 def _ecart(p, q):
     return sum((i - j) ** 2 for i, j in zip(p, q))
 
 
-def palette(zone, seuil=0.08, accent=0.008, maxi=4):
-    """Fond, accent le plus éloigné du fond, puis au plus deux couleurs étendues et distinctes."""
-    reduite = zone.point([min(255, PAS * round(v / PAS)) for v in range(256)] * 3)
+def _cote_plein(zone):
+    """Côté de la plus petite surface retenue : plus large que le trait d'un caractère qui remplirait la zone."""
+    return max(PLEIN, min(zone.size) // PLUS_LARGE) | 1
+
+
+def _pleines(masque, cote):
+    """Ne garde d'un masque (0 ou 255) que ses surfaces pleines d'au moins cote x cote : ouverture tolérante au bruit.
+
+    Les traits d'un texte disparaissent, quelle que soit la quantité d'encre.
+    """
+    flou = ImageFilter.BoxBlur(cote // 2)
+    coeur = masque.filter(flou).point([255 if v >= 230 else 0 for v in range(256)])
+    return coeur.filter(flou).point([255 if v else 0 for v in range(256)])
+
+
+def _proches(zone, p):
+    """Pour chaque couleur de p, le masque des pixels dont elle est la plus proche (à égalité : la première)."""
+    r, v, b = (c.convert("I") for c in zone.split())
+    ecarts = [ImageMath.eval(f"(r-{i})*(r-{i})+(v-{j})*(v-{j})+(b-{k})*(b-{k})", r=r, v=v, b=b) for i, j, k in p]
+    mini = ecarts[0]
+    for d in ecarts[1:]:
+        mini = ImageMath.eval("min(d,m)", d=d, m=mini)
+    libres, masques = None, []
+    for d in ecarts:
+        m = ImageMath.eval("(d==m)*255", d=d, m=mini).convert("L")
+        if libres is not None:
+            m = ImageChops.darker(m, libres)
+        masques.append(m)
+        libres = ImageChops.invert(m) if libres is None else ImageChops.subtract(libres, m)
+    return masques
+
+
+def _encre(fond, loin):
+    """Couleur d'accent : noire, blanche ou l'une de six teintes, d'après la direction moyenne de l'encre."""
+    neutre = (51, 51, 51) if sum(fond) > 382 else (204, 204, 204)
+    if not loin:
+        return neutre
+    ecart = [sum(n * (k[i] - fond[i]) for n, k in loin) for i in range(3)]
+    ampleur = max(map(abs, ecart))
+    if not ampleur:
+        return neutre
+    q = [max(0, min(255, fond[i] + 204 * e / ampleur)) for i, e in enumerate(ecart)]
+    if max(q) - min(q) <= 130:
+        return neutre
+    return TEINTES[round(colorsys.rgb_to_hsv(*(v / 255 for v in q))[0] * 6) % 6]
+
+
+def analyser(zone):
+    """(palette, (nx, ny, parts)). La palette : fond, accent, puis au plus deux couleurs de grandes surfaces."""
     n = zone.width * zone.height
-    c = sorted(((v / n, k) for v, k in reduite.getcolors(216)), reverse=True)
-    p = [c[0][1]]
-    loin = max((k for v, k in c if v >= accent), key=lambda k: (_ecart(k, p[0]), k))
-    if _ecart(loin, p[0]) >= 80 ** 2:
-        p.append(loin)
-    for v, k in c:
-        if len(p) < maxi and v >= seuil and min(_ecart(k, q) for q in p) >= 80 ** 2:
-            p.append(k)
-    return tuple(sorted(p))
+    reduite = zone.point([PAS * round(v / PAS) for v in range(256)] * 3)
+    c = sorted(reduite.getcolors(216), reverse=True)
+    fond = c[0][1]
+    loin = [(v, k) for v, k in c if _ecart(k, fond) >= LOIN]
+    etendues = [fond]
+    for v, k in loin:
+        if len(etendues) < 6 and v >= ETENDUE * n and min(_ecart(k, q) for q in etendues) >= LOIN:
+            etendues.append(k)
+    cote = _cote_plein(zone)
+    masques = _proches(zone, etendues) if len(etendues) > 1 else [None]
+    gardees = []
+    for k, m in zip(etendues[1:], masques[1:]):
+        m = _pleines(m, cote)
+        surface = m.histogram()[255]
+        if surface >= ETENDUE * n:
+            gardees.append((surface, k, m))
+    gardees = sorted(gardees, key=lambda g: g[:2], reverse=True)[:2]
+    # l'accent est toujours là : sa présence ne dit rien ; il ne compte dans aucune part
+    accent = _encre(fond, loin)
+    p = (fond, accent, *(k for _, k, _ in gardees))
 
-
-def _comptes(carreau, p):
-    """Nombre de pixels le plus proche de chaque couleur de la palette (à égalité : la première)."""
-    comptes = [0] * len(p)
-    uniques = carreau.getcolors(min(UNIQUES, carreau.width * carreau.height))
-    if uniques is not None:
-        indices = range(1, len(p))
-        for n, (r, v, b) in uniques:
-            k0, k1, k2 = p[0]
-            meilleur, choix = (r - k0) ** 2 + (v - k1) ** 2 + (b - k2) ** 2, 0
-            for i in indices:
-                k0, k1, k2 = p[i]
-                d = (r - k0) ** 2 + (v - k1) ** 2 + (b - k2) ** 2
-                if d < meilleur:
-                    meilleur, choix = d, i
-            comptes[choix] += n
-        return comptes
-    r, v, b = carreau.split()
-    meilleur = choix = None
-    for i, (k0, k1, k2) in enumerate(p):
-        d = ImageMath.eval(f"(r-{k0})*(r-{k0})+(v-{k1})*(v-{k1})+(b-{k2})*(b-{k2})", r=r, v=v, b=b)
-        if meilleur is None:
-            meilleur, choix = d, ImageMath.eval("convert(r,'I')*0", r=r)
-            continue
-        choix = ImageMath.eval(f"choix*(1-(d<m))+(d<m)*{i}", choix=choix, d=d, m=meilleur)
-        meilleur = ImageMath.eval("min(d,m)", d=d, m=meilleur)
-    return choix.convert("L").histogram()[: len(p)]
-
-
-def parts(zone, p):
-    """Par grand carreau : les couleurs de la palette qui le couvrent à un quart au moins, par moitiés."""
     l, h = zone.size
-    nx = max(1, min(G, l // COTE))
-    ny = max(1, min(G, h // COTE))
-    r = []
+    nx, ny = max(1, min(G, l // COTE)), max(1, min(G, h // COTE))
+    parts = []
     for j in range(ny):
         for i in range(nx):
-            carreau = zone.crop((i * l // nx, j * h // ny, (i + 1) * l // nx, (j + 1) * h // ny))
-            total = carreau.width * carreau.height
-            s = [c / total for c in _comptes(carreau, p)]
+            boite = (i * l // nx, j * h // ny, (i + 1) * l // nx, (j + 1) * h // ny)
+            total = (boite[2] - boite[0]) * (boite[3] - boite[1])
+            s = [m.crop(boite).histogram()[255] / total for _, _, m in gardees]
             w = [round(v * CRANS) / CRANS if v >= MINI else 0 for v in s]
-            t = sum(w)
-            if t:
-                r.append(tuple(v / t for v in w))
-            else:
-                r.append(tuple(float(k == s.index(max(s))) for k in range(len(p))))
-    return nx, ny, tuple(r)
+            t = max(1, sum(w))
+            parts.append((1 - sum(w) / t, 0.0, *(v / t for v in w)))
+    return p, (nx, ny, tuple(parts))
 
 
 def etat(zone):
     """Tout ce que le flou retient d'une zone (image Pillow RGB)."""
-    p = palette(zone)
-    return p, parts(zone, p)
+    return analyser(zone)
 
 
 def blocs(etat_zone, l, h, grain, graine):
