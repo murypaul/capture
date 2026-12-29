@@ -4,6 +4,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 
 ## [Non publié]
 
+### Corrigé
+
+- Menu des applications : une seule entrée, sous « Graphisme ».
+
 ## [0.1.0] - 2026-12-29
 
 Première version publiée.
