@@ -1,7 +1,6 @@
-"""Banc des essais : un Xephyr isolé, le programme lancé dedans, souris et clavier simulés par XTEST.
+"""Banc des essais : un écran en mémoire (Xvfb), le programme lancé dedans, souris et clavier par XTEST.
 
-Il se loge dans le serveur X désigné par DISPLAY : tout essai qui l'emploie doit n'être lancé que sur
-demande (DEPOLI_CAPTURE_ESSAIS_X=1), jamais par la seule suite « discover ».
+Rien ne passe par le bureau. Sans Xvfb (variable DEPOLI_CAPTURE_XVFB ou PATH), ces essais sont sautés.
 """
 import json
 import os
@@ -11,6 +10,7 @@ import signal
 import subprocess
 import tempfile
 import time
+import unittest
 
 from PIL import Image
 from Xlib import X, XK, display
@@ -19,6 +19,7 @@ from Xlib.ext import xtest
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LANCEUR = os.path.join(RACINE, "depoli-capture")
 PYTHON = "/usr/bin/python3"
+INTERDITS = ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XAUTHORITY")
 
 
 def numero_libre(depart):
@@ -40,17 +41,13 @@ class Banc:
         self.nom = f":{n}"
         assert self.nom != ":0", "jamais le bureau réel"
         self.processus = []
-        commande = ["Xephyr", self.nom, "-screen", f"{largeur}x{hauteur}", "-noreset", "-ac"]
-        # Xephyr -parent peut afficher lui-même la fenêtre qu'on lui donne : on lui donne donc l'enfant
-        # d'une fenêtre jamais affichée. Affiché ou non, un tel enfant n'apparaît pas à l'écran, et la
-        # souris réelle ne peut pas s'inviter dans les essais.
-        self.hote = display.Display(os.environ.get("DISPLAY"))
-        ecran_hote = self.hote.screen()
-        self.abri = ecran_hote.root.create_window(0, 0, largeur, hauteur, 0, ecran_hote.root_depth,
-                                                  override_redirect=True)
-        self.parent = self.abri.create_window(0, 0, largeur, hauteur, 0, ecran_hote.root_depth)
-        self.hote.sync()
-        self.serveur = self._lancer(commande + ["-parent", hex(self.parent.id)], env=dict(os.environ))
+        # Un écran en mémoire, sans aucun lien avec le bureau : DISPLAY n'est même pas transmis.
+        serveur = os.environ.get("DEPOLI_CAPTURE_XVFB") or shutil.which("Xvfb")
+        if not serveur:
+            raise unittest.SkipTest("Xvfb absent : essais de fenêtre sautés")
+        self.serveur = self._lancer([serveur, self.nom, "-screen", "0", f"{largeur}x{hauteur}x24", "-noreset",
+                                     "-ac", "-nolisten", "tcp"],
+                                    env={k: v for k, v in os.environ.items() if k not in INTERDITS})
         fin = time.time() + 10
         while True:
             try:
@@ -60,12 +57,9 @@ class Banc:
                 if time.time() > fin:
                     raise
                 time.sleep(0.05)
-        if self.parent.get_attributes().map_state == X.IsViewable:
-            self.serveur.kill()
-            raise RuntimeError("Xephyr s'affiche sur le bureau : essais abandonnés")
         self.racine = self.d.screen().root
         self.env = {k: v for k, v in os.environ.items()
-                    if k not in ("WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XAUTHORITY")}
+                    if k not in INTERDITS}
         self.env.update(DISPLAY=self.nom, XDG_SESSION_TYPE="x11", NO_AT_BRIDGE="1",
                         HOME=os.path.join(self.dossier, "home"),
                         XDG_CONFIG_HOME=os.path.join(self.dossier, "config"),
@@ -104,7 +98,6 @@ class Banc:
             for flux in (p.stdin, p.stdout, p.stderr):
                 if flux:
                     flux.close()
-        self.hote.close()
         shutil.rmtree(self.dossier, ignore_errors=True)
 
     # Programme
