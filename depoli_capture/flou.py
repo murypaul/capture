@@ -8,7 +8,8 @@ import random
 
 from PIL import Image, ImageChops, ImageFilter, ImageMath
 
-PAS = 51            # palette arrondie à 6 valeurs par canal
+PAS = 51            # tri des couleurs à 6 valeurs par canal
+FIN = 17            # arrondi de la couleur montrée quand la surface n'est pas unie
 COTE = 52           # côté minimal d'un grand carreau
 G = 3               # grands carreaux par côté, au plus
 MINI = 0.25         # part à partir de laquelle un carreau retient une couleur
@@ -71,6 +72,23 @@ def _encre(fond, loin):
     return TEINTES[round(colorsys.rgb_to_hsv(*(v / 255 for v in q))[0] * 6) % 6]
 
 
+def _vraie(zone, reduite, k):
+    """Couleur montrée pour la couleur triée k : celle de la surface si elle est unie, sinon sa moyenne arrondie.
+
+    La valeur la plus fréquente d'une surface unie ne dépend pas de ce qui est écrit dessus.
+    """
+    masque = None
+    for canal, valeur in zip(reduite.split(), k):
+        m = canal.point([255 if v == valeur else 0 for v in range(256)])
+        masque = m if masque is None else ImageChops.darker(masque, m)
+    h = zone.histogram(masque)
+    canaux = [h[i:i + 256] for i in (0, 256, 512)]
+    n = sum(canaux[0])
+    if all(2 * max(c) >= n for c in canaux):
+        return tuple(c.index(max(c)) for c in canaux)
+    return tuple(FIN * round(sum(v * q for v, q in enumerate(c)) / n / FIN) for c in canaux)
+
+
 def analyser(zone):
     """(palette, (nx, ny, parts)). La palette : fond, accent, puis au plus deux couleurs de grandes surfaces."""
     n = zone.width * zone.height
@@ -93,7 +111,7 @@ def analyser(zone):
     gardees = sorted(gardees, key=lambda g: g[:2], reverse=True)[:2]
     # l'accent est toujours là : sa présence ne dit rien ; il ne compte dans aucune part
     accent = _encre(fond, loin)
-    p = (fond, accent, *(k for _, k, _ in gardees))
+    p = (_vraie(zone, reduite, fond), accent, *(_vraie(zone, reduite, k) for _, k, _ in gardees))
 
     l, h = zone.size
     nx, ny = max(1, min(G, l // COTE)), max(1, min(G, h // COTE))

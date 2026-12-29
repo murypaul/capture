@@ -106,6 +106,14 @@ class Flou(unittest.TestCase):
                 with self.subTest(corps=corps, gras=gras):
                     self.assertEqual(len(pages), 1)
 
+    def test_le_fond_garde_sa_couleur(self):
+        for fond in ((20, 27, 36), (27, 36, 48), (38, 49, 63), (250, 246, 235), (12, 40, 12)):
+            zone = Image.new("RGB", (240, 60), fond)
+            self.assertEqual(flou.etat(zone)[0][0], fond)
+            moyenne = np.asarray(flou.flouter(zone, 10, 1)).reshape(-1, 3).mean(0)
+            teinte = moyenne - moyenne.mean() - (np.array(fond) - np.mean(fond))
+            self.assertLess(abs(teinte).max(), 6, fond)
+
     def test_une_grande_surface_donne_sa_couleur(self):
         """Le flou suit les couleurs du dessous : un aplat étendu y paraît, à sa place."""
         im = Image.new("RGB", (300, 120), "white")
