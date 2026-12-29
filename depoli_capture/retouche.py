@@ -88,6 +88,7 @@ class Retouche(Gtk.Window):
     def _realisee(self, toile):
         self.saisisseur.set_client_window(toile.get_window())
         toile.get_window().set_cursor(Gdk.Cursor.new_from_name(self.get_display(), "crosshair"))
+        toile.get_window().set_event_compression(False)     # tous les points de la souris, sinon le dessin est anguleux
 
     def ouvrir(self, libre, instant=Gdk.CURRENT_TIME):
         """libre : zone de travail de l'écran de la capture. La fenêtre n'est ni agrandie ni en plein écran."""

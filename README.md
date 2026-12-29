@@ -28,7 +28,7 @@ Une vignette apparaît 4 secondes, ou tant que la souris reste dessus. Un clic l
 
 ## Retoucher
 
-Quatre outils : Cadre (C), Flèche (F), Texte (T), Dessin (D). L'intérieur d'un cadre ou d'un dessin est vide, coloré ou flouté. Un objet se sélectionne d'un clic. Un objet vide se tire par son trait ; un objet coloré ou flouté par son bord, ce qui permet de tracer à l'intérieur.
+Quatre outils : Cadre (C), Flèche (F), Texte (T), Dessin (D). L'intérieur d'un cadre ou d'un dessin est vide, coloré ou flouté. Un clic sur un objet le sélectionne ; il se déplace alors en le tirant, change de réglages ou se retire (Suppr). Tout reste modifiable jusqu'à la fermeture : seule l'image copiée ou enregistrée est aplatie. Un objet coloré ou flouté qui vient d'être tracé se tire par son bord, ce qui permet de tracer à l'intérieur ; un cadre vide, toujours par son trait.
 
 Aussi : Rogner (X), tourner (R, Maj+R), miroirs (H, V), zoom (molette, +, -, 1, 0), déplacement de la vue (bouton du milieu, Espace ou Maj + flèches), Annuler (Ctrl+Z), Rétablir (Ctrl+Maj+Z), Suppr.
 

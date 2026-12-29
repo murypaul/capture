@@ -44,6 +44,19 @@ class Prise(unittest.TestCase):
                 tirer(e, (250, 100 + 10 / echelle), (260, 130 + 10 / echelle), echelle=echelle)
                 self.assertEqual((len(e.objets), ob.boite(e.objets[0])), (2, (100, 100, 300, 200)))
 
+    def test_c2_33_choisi_d_un_clic_il_se_tire_de_partout(self):
+        for appui in ((250, 200), (100, 200)):       # à l'intérieur, sur le bord
+            with self.subTest(appui=appui):
+                e = self.cadre()
+                tirer(e, appui, appui)
+                self.assertTrue(e.deplacable((250, 200), 1.0))
+                tirer(e, (250, 200), (260, 230))
+                self.assertEqual((len(e.objets), ob.boite(e.objets[0])), (1, (110, 130, 300, 200)))
+        # un nouveau tracé, lui, ne se tire que par son bord
+        tirer(e, (500, 400), (600, 460))
+        tirer(e, (550, 430), (570, 450))
+        self.assertEqual(len(e.objets), 3)
+
     def test_c2_33_curseur_dedie(self):
         e = self.cadre()
         self.assertTrue(e.deplacable((100, 200), 1.0))

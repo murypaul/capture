@@ -270,13 +270,19 @@ class Gestes(Essai):
         self.tirer((100, 100), (500, 400))
         self.tirer((200, 200), (300, 300))
         self.assertEqual([o["boite"] for o in self.objets()], [[100, 100, 400, 300], [200, 200, 100, 100]])
-        self.clic(150, 350)
-        self.banc.aller(*self.pt(103, 250))
-        self.assertEqual(self.etat()["curseur"], "move")
-        self.banc.aller(*self.pt(150, 350))
+        self.banc.aller(*self.pt(250, 250))     # juste tracé : par son bord seulement
         self.assertEqual(self.etat()["curseur"], "crosshair")
-        self.tirer((103, 250), (133, 250))
-        self.assertEqual(self.objets()[0]["boite"], [130, 100, 400, 300])
+        self.banc.aller(*self.pt(203, 250))
+        self.assertEqual(self.etat()["curseur"], "move")
+        self.clic(150, 350)                     # choisi d'un clic : de partout
+        self.banc.aller(*self.pt(155, 350))
+        self.assertEqual(self.etat()["curseur"], "move")
+        self.tirer((155, 350), (185, 350))
+        self.assertEqual([o["boite"] for o in self.objets()], [[130, 100, 400, 300], [200, 200, 100, 100]])
+
+    def test_c2_10_le_dessin_garde_tous_les_points_de_la_souris(self):
+        self.ouvrir()
+        self.assertFalse(self.lire("fenetre().toile.get_window().get_event_compression()"))
 
     def test_c2_02_outils_et_c2_03_reglages_propres(self):
         self.ouvrir()

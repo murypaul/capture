@@ -31,6 +31,7 @@ class Editeur:
         self.objets = ()
         self.outil = "cadre"
         self.selection = None
+        self.pris = None            # l'objet sélectionné d'un clic : il se tire de partout
         self.saisie = None
         self.curseur = 0
         self.geste = None
@@ -300,8 +301,9 @@ class Editeur:
     def appuyer(self, p, echelle=1.0, double=False):
         """p : pixels de l'image ; echelle : pixels d'écran par pixel d'image.
 
-        Seul l'objet sélectionné se tire, par son bord s'il est rempli ou flouté ; ailleurs on trace,
-        et un clic sélectionne.
+        Seul l'objet sélectionné se tire : de partout s'il l'a été d'un clic ; juste tracé, par son bord
+        s'il est rempli ou flouté, pour qu'un second tracé n'emporte pas le cache. Ailleurs on trace, et un
+        clic sélectionne.
         """
         tolerance = 6 / echelle
         if double:
@@ -331,7 +333,7 @@ class Editeur:
                     geste.update(mode="poignee", indice=i, origine=o)
                     self.geste = geste
                     return
-        if o is not None and ob.prise(o, p, echelle):
+        if o is not None and self._tirable(o, p, echelle):
             geste.update(mode="bouge", origine=o)
         else:
             geste.update(mode="trace")
@@ -342,7 +344,10 @@ class Editeur:
     def deplacable(self, p, echelle):
         """Tirer depuis p déplacerait l'objet sélectionné."""
         o = self.choisi
-        return o is not None and self.saisie is None and ob.prise(o, p, echelle)
+        return o is not None and self.saisie is None and self._tirable(o, p, echelle)
+
+    def _tirable(self, o, p, echelle):
+        return ob.prise(o, p, echelle) or (o.ident == self.pris and ob.touche(o, p, 6 / echelle))
 
     def bouger(self, p, maj=False):
         g = self.geste
@@ -429,6 +434,7 @@ class Editeur:
                 o = self._sous(p, 6 / g["echelle"])
                 if o is not None and (self.outil != "texte" or o.genre == "texte"):
                     self.selection, self.outil = o.ident, o.genre
+                    self.pris = o.ident
                 elif self.outil == "texte":
                     self._avant_saisie = self.etat()
                     n = self._neuf("texte", self._borner(p))
@@ -442,6 +448,8 @@ class Editeur:
                 return
             self.objets += (n,)
             self.selection = n.ident
+        elif clic:
+            self.pris = self.selection
         self._noter(g["avant"])
 
     def _visible(self, n):
