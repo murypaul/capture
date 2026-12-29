@@ -65,6 +65,7 @@ def main(arguments=None):
     if not Gtk.init_check([])[0]:
         print(textes.PAS_AFFICHAGE, file=sys.stderr)
         return 1
+    Gtk.Window.set_default_icon_name("depoli-capture")
     from depoli_capture.app import Application
 
     return Application(choix.mode, choix.fichier).lancer()

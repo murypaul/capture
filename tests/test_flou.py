@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 
 from depoli_capture import flou, geometrie, objets as ob
-from tests.images import ZONE, bits, decoupe, page, taille_texte, texte_pango
+from tests.images import bits, decoupe, page, taille_texte, texte_pango
 
 ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"
 JEUX = ((("white"), (20, 20, 20)), ((32, 34, 38), (225, 225, 225)),

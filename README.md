@@ -1,16 +1,18 @@
 # Dépoli Capture
 
-Capture d'écran pour Linux : tracer une zone, relâcher, l'image est dans le presse-papiers. La retouche ne s'ouvre que sur demande. L'image qui sort est toujours aplatie.
+Capture d'écran pour Linux : une zone tracée est copiée au relâchement, et se retouche sur demande.
 
-Version 0.1.0, en développement. X11 seulement : sous Wayland, le programme affiche un message et s'arrête. Il n'envoie aucune donnée.
+![La fenêtre de retouche : deux zones floutées, une flèche et un texte](docs/captures/retouche.png)
 
-## Lancer
+L'image copiée ou enregistrée est aplatie et sans métadonnée. Dépoli Capture n'envoie aucune donnée et ne reste pas en mémoire entre deux captures, sauf pour garder une image collable quand aucun gestionnaire de presse-papiers ne s'en charge.
 
-```
-./depoli-capture
-```
+## Capture
 
-Il faut le Python du système avec PyGObject, GTK 3, cairo et Pillow. Aucun programme résident et rien n'est installé : la touche Impr. écran du système ne change pas. Sans gestionnaire de presse-papiers, le programme attend, invisible, qu'une autre copie remplace la sienne, pour que l'image reste collable.
+L'écran se fige ; tracer la zone et relâcher. Elle est dans le presse-papiers. Échap ou clic droit annule, et le presse-papiers reste tel quel.
+
+Une vignette apparaît 4 secondes, ou tant que la souris reste dessus. Un clic l'ouvre dans la retouche. Maj tenue au relâchement ouvre directement la retouche, sans rien copier.
+
+![La vignette, après une capture](docs/captures/vignette.png)
 
 | Option | Effet |
 |---|---|
@@ -20,31 +22,28 @@ Il faut le Python du système avec PyGObject, GTK 3, cairo et Pillow. Aucun prog
 | `--fichier` | enregistrer un fichier au lieu de copier |
 | `--version` | afficher la version |
 
-## Capturer
+## Retouche
 
-L'écran se fige. Tracer la zone et relâcher : elle est copiée. Échap ou clic droit annule, et le presse-papiers reste tel quel. Impr. écran ou Entrée prend l'écran sous la souris, Ctrl+A tous les écrans.
+- Cadre et dessin libre : intérieur vide, coloré ou flouté, avec ou sans contour.
+- Flèche et texte : couleur, taille, gras, italique, trois polices, fond.
+- Rogner, tourner par quarts de tour, retourner.
+- Zoom de 10 à 1600 %, à l'écran seulement.
 
-Une vignette apparaît 4 secondes, ou tant que la souris reste dessus. Un clic l'ouvre dans la retouche. Maj tenue au relâchement ouvre directement la retouche, sans rien copier.
+Un clic sur un objet le sélectionne : il se déplace, change de réglages ou se retire. Tout reste modifiable jusqu'à la fermeture. Un objet coloré ou flouté qui vient d'être tracé se tire par son bord, ce qui permet de tracer à l'intérieur ; un cadre vide, toujours par son trait.
 
-## Retoucher
+« Copier » et « Enregistrer » laissent la fenêtre ouverte. Une question est posée à la fermeture si l'image affichée n'est ni au presse-papiers ni enregistrée.
 
-Quatre outils : Cadre (C), Flèche (F), Texte (T), Dessin (D). L'intérieur d'un cadre ou d'un dessin est vide, coloré ou flouté. Un clic sur un objet le sélectionne ; il se déplace alors en le tirant, change de réglages ou se retire (Suppr). Tout reste modifiable jusqu'à la fermeture : seule l'image copiée ou enregistrée est aplatie. Un objet coloré ou flouté qui vient d'être tracé se tire par son bord, ce qui permet de tracer à l'intérieur ; un cadre vide, toujours par son trait.
-
-Aussi : Rogner (X), tourner (R, Maj+R), miroirs (H, V), zoom (molette, +, -, 1, 0), déplacement de la vue (bouton du milieu, Espace ou Maj + flèches), Annuler (Ctrl+Z), Rétablir (Ctrl+Maj+Z), Suppr.
-
-« Copier » (Entrée ou Ctrl+C) et « Enregistrer » (Ctrl+S) laissent la fenêtre ouverte. La croix la ferme ; Échap abandonne d'abord le geste, la saisie ou la sélection en cours, puis la ferme. Une question est posée si l'image affichée n'est ni au presse-papiers ni enregistrée.
-
-### Le presse-papiers
+### Presse-papiers
 
 Ouverte par la vignette, la retouche tient le presse-papiers à jour après chaque modification, tant qu'aucune autre copie ne l'a remplacé. Le bouton affiche « Copié » quand le presse-papiers contient l'image affichée.
 
-Exception : si une modification remontrait ce qui était caché, le presse-papiers n'est pas touché. Le bouton redevient « Copier », et il faut le demander. Est caché ce que couvrent un flou, un aplat de couleur, le fond d'un texte ou un trait de dessin de 8 px ou plus, ainsi que tout ce qu'un rognage a ôté (annuler, supprimer, déplacer, réduire, amincir ou vider le cache, annuler un rognage).
+Si une modification remontrait ce qui était caché, le presse-papiers n'est pas touché et le bouton redevient « Copier ». Est caché ce que couvrent un flou, un aplat de couleur, le fond d'un texte ou un trait de dessin de 8 px ou plus, ainsi que ce qu'un rognage a ôté. Les traits plus fins, les flèches, les contours et les lettres d'un texte sans fond ne comptent pas.
 
-Cette protection ne porte pas sur les traits de moins de 8 px, les flèches, les contours de cadre qui ne le remplissent pas, ni les lettres d'un texte sans fond. Un gestionnaire qui garde un historique des copies conserve aussi l'image d'origine. Pour un secret, tenir Maj au relâchement : rien n'est copié avant « Copier ».
+Un gestionnaire qui garde un historique des copies conserve aussi l'image d'origine. Pour un secret, tenir Maj au relâchement : rien n'est copié avant « Copier ».
 
-### Ce que le flou ne cache pas
+### Flou
 
-Le flou est une mosaïque calculée à partir d'un résumé de la zone : quelques couleurs et leur répartition par grands carreaux. Les caractères n'y sont pas, mais il reste lisible :
+Le flou est une mosaïque calculée à partir d'un résumé de la zone : quelques couleurs et leur répartition par grands carreaux. Les caractères n'y sont pas. Restent lisibles :
 
 - la couleur du fond, et une teinte approchée de ce qui est écrit dessus ;
 - un surlignage, une pastille ou toute autre grande surface colorée ;
@@ -53,27 +52,84 @@ Le flou est une mosaïque calculée à partir d'un résumé de la zone : quelque
 
 Un flou posé sur un aplat est calculé sur ce qu'on voit, aplat compris. Retirer ensuite l'aplat recalcule le flou sur ce qui était dessous.
 
-Pour un secret, préférer le cadre plein (intérieur « Couleur »), tracé plus large que le texte.
+Pour un secret, préférer le cadre à l'intérieur coloré, tracé plus large que le texte.
 
 ## Fichiers
 
-PNG, ou JPEG de qualité réglable (80 au départ, sans sous-échantillonnage de la couleur). L'image est encodée à neuf, sans métadonnée. Le nom est `Capture AAAA-MM-JJ HH.MM.SS`, dans le dossier `Captures` du dossier Images. Un nom déjà pris reçoit « (2) ».
+PNG, ou JPEG de qualité réglable (80 au départ, sans sous-échantillonnage de la couleur). Le nom est `Capture AAAA-MM-JJ HH.MM.SS`, dans le dossier `Captures` du dossier Images. Un nom déjà pris reçoit « (2) ».
 
 Quand la capture brute a été enregistrée au lancement, le premier enregistrement depuis la retouche la remplace, sauf si le fichier a changé entre-temps.
 
-## Réglages
-
-`~/.config/depoli-capture/reglages.json`. Les derniers réglages de la retouche y sont gardés. Deux clés se changent à la main :
+Les derniers réglages de la retouche sont gardés dans `~/.config/depoli-capture/reglages.json`. Deux clés se changent à la main :
 
 - `sortie` : `presse-papiers` (défaut), `fichier` ou `les-deux` ;
 - `dossier` : dossier d'enregistrement. Vide : `Captures` du dossier Images.
 
-## Essais
+## Installation
+
+Il faut une session X11 et le Python du système (3.10 ou plus) avec PyGObject, GTK 3, cairo et Pillow. L'installation se fait dans le dossier personnel, sans droits d'administration.
 
 ```
+git clone https://github.com/murypaul/capture
+cd capture
+./installer.sh --touche
+```
+
+Sans git : télécharger le code source de la [dernière version](https://github.com/murypaul/capture/releases/latest), décompresser, puis lancer `./installer.sh`.
+
+`--touche` donne la touche Impr. écran à Dépoli Capture, sous Cinnamon. Sans cette option, la touche ne change pas ; sur un autre bureau, la donner à `depoli-capture` dans les réglages du clavier. Maj, Ctrl ou Alt + Impr. écran gardent leur usage.
+
+Si un paquet du système manque, le script s'arrête et donne la commande pour l'installer.
+
+Dossier : `~/.local/share/depoli-capture`, ou celui de la variable `DEPOLI_CAPTURE_APP`.
+
+Essayé sur Linux Mint 22 (Cinnamon, X11). Sous Wayland, le programme affiche un message et s'arrête. Un menu ouvert empêche la capture.
+
+### Mise à jour
+
+`git pull`, puis `./installer.sh`. Les versions précédentes restent sur le disque. Le script les liste.
+
+### Retrait
+
+`./installer.sh --retirer` rend la touche à son usage d'avant et liste les fichiers et dossiers à effacer. Il ne les supprime pas.
+
+## Touches
+
+| Action | Touche |
+|---|---|
+| Capturer (avec `--touche`) | Impr. écran |
+| Écran sous la souris | Impr. écran ou Entrée, pendant la capture |
+| Tous les écrans | Ctrl+A, pendant la capture |
+| Retoucher sans copier | Maj tenue au relâchement |
+| Annuler la capture | Échap, clic droit |
+| Cadre, flèche, texte, dessin | C, F, T, D |
+| Rogner | X |
+| Tourner à droite, à gauche | R, Maj+R |
+| Miroir horizontal, vertical | H, V |
+| Zoom | molette, +, - |
+| 1:1, image entière | 1, 0 |
+| Déplacer la vue | bouton du milieu, Espace + glisser, Maj+flèches |
+| Déplacer l'objet de 1 px, de 10 px | flèches, Ctrl+flèches |
+| Retirer l'objet | Suppr |
+| Gras, italique | Ctrl+B, Ctrl+I |
+| Annuler, rétablir | Ctrl+Z, Ctrl+Maj+Z |
+| Copier | Entrée, Ctrl+C |
+| Enregistrer | Ctrl+S |
+| Abandonner le geste, puis fermer | Échap |
+
+## Contribuer
+
+```
+./depoli-capture
 /usr/bin/python3 -B -m unittest discover -s tests -t .
 ```
 
-Les essais de fenêtre se déroulent dans un écran en mémoire, jamais sur le bureau. Il leur faut Xvfb (dans le PATH, ou désigné par `DEPOLI_CAPTURE_XVFB`), python3-xlib, xclip, setxkbmap, xrandr, csd-clipboard et, pour un essai, muffin. Sans Xvfb, ils sont sautés. Comptez cinq minutes.
+Les essais de fenêtre se déroulent dans un écran en mémoire, jamais sur le bureau. Il leur faut Xvfb (dans le PATH, ou désigné par `DEPOLI_CAPTURE_XVFB`), python3-xlib, xclip, setxkbmap, xrandr, csd-clipboard et, pour un essai, muffin. Sans Xvfb, ils sont sautés.
 
-Licence : GNU GPL, version 3 (fichier `LICENSE`).
+Voir le [journal des modifications](CHANGELOG.md).
+
+## Licence
+
+GPL-3.0-or-later.
+
+Voir aussi [Dépoli](https://github.com/murypaul/depoli), visionneuse d'images.

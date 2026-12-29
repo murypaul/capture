@@ -9,7 +9,7 @@ from PIL import Image
 from Xlib import X
 
 from tests.fenetre import fond, identiques
-from tests.outils import LANCEUR, PYTHON, Banc
+from tests.outils import Banc
 
 
 class Parcours(unittest.TestCase):
