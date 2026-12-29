@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from io import BytesIO
 
 from PIL import Image
 from Xlib import X, XK, display
@@ -34,29 +35,26 @@ class Banc:
 
     def __init__(self, largeur=1600, hauteur=900, depart=20, presse=False, echelle=1):
         self.largeur, self.hauteur, self.echelle = largeur, hauteur, echelle
-        self.dossier = tempfile.mkdtemp(prefix="dc-essai-")
-        for d in ("config", "runtime", "images", "home"):
-            os.makedirs(os.path.join(self.dossier, d), mode=0o700)
-        n = numero_libre(depart)
-        self.nom = f":{n}"
-        assert self.nom != ":0", "jamais le bureau réel"
-        self.processus = []
-        # Un écran en mémoire, sans aucun lien avec le bureau : DISPLAY n'est même pas transmis.
         serveur = os.environ.get("DEPOLI_CAPTURE_XVFB") or shutil.which("Xvfb")
         if not serveur:
             raise unittest.SkipTest("Xvfb absent : essais de fenêtre sautés")
-        self.serveur = self._lancer([serveur, self.nom, "-screen", "0", f"{largeur}x{hauteur}x24", "-noreset",
-                                     "-ac", "-nolisten", "tcp"],
-                                    env={k: v for k, v in os.environ.items() if k not in INTERDITS})
-        fin = time.time() + 10
-        while True:
-            try:
-                self.d = display.Display(self.nom)
+        self.dossier = tempfile.mkdtemp(prefix="dc-essai-")
+        for d in ("config", "runtime", "images", "home"):
+            os.makedirs(os.path.join(self.dossier, d), mode=0o700)
+        self.processus = []
+        # Un écran en mémoire, sans aucun lien avec le bureau : DISPLAY n'est même pas transmis.
+        for essai in range(5):
+            n = numero_libre(depart + essai)
+            self.nom = f":{n}"
+            assert self.nom != ":0", "jamais le bureau réel"
+            self.serveur = self._lancer([serveur, self.nom, "-screen", "0", f"{largeur}x{hauteur}x24", "-noreset",
+                                         "-ac", "-nolisten", "tcp"],
+                                        env={k: v for k, v in os.environ.items() if k not in INTERDITS})
+            if self._a_pris(n):
                 break
-            except Exception:
-                if time.time() > fin:
-                    raise
-                time.sleep(0.05)
+        else:
+            raise RuntimeError("Xvfb ne démarre pas")
+        self.d = display.Display(self.nom)
         self.racine = self.d.screen().root
         self.env = {k: v for k, v in os.environ.items()
                     if k not in INTERDITS}
@@ -70,6 +68,20 @@ class Banc:
         if presse:
             self.lancer_presse()
 
+    def _a_pris(self, n):
+        """Vrai quand l'affichage n est bien tenu par notre serveur, et non par un autre lancé au même instant."""
+        fin = time.time() + 10
+        while time.time() < fin and self.serveur.poll() is None:
+            try:
+                with open(f"/tmp/.X{n}-lock") as f:
+                    if int(f.read()) == self.serveur.pid and os.path.exists(f"/tmp/.X11-unix/X{n}"):
+                        display.Display(f":{n}").close()
+                        return True
+            except Exception:
+                pass
+            time.sleep(0.05)
+        return False
+
     def _lancer(self, commande, env=None, **options):
         options.setdefault("stdout", subprocess.DEVNULL)
         options.setdefault("stderr", subprocess.DEVNULL)
@@ -77,7 +89,13 @@ class Banc:
         self.processus.append(p)
         return p
 
+    def exiger(self, programme):
+        if not shutil.which(programme):
+            self.fermer()
+            raise unittest.SkipTest(f"{programme} absent : essais sautés")
+
     def lancer_presse(self):
+        self.exiger("csd-clipboard")
         self.gestionnaire = self._lancer(["dbus-run-session", "--", "csd-clipboard"])
         atome = self.d.intern_atom("CLIPBOARD_MANAGER")
         self.attendre(lambda: self.d.get_selection_owner(atome) != X.NONE, "gestionnaire de presse-papiers")
@@ -96,7 +114,7 @@ class Banc:
                 except subprocess.TimeoutExpired:
                     continue
             for flux in (p.stdin, p.stdout, p.stderr):
-                if flux:
+                if flux and not flux.closed:
                     flux.close()
         shutil.rmtree(self.dossier, ignore_errors=True)
 
@@ -159,6 +177,52 @@ class Banc:
                 raise AssertionError(f"attente dépassée : {quoi}")
             time.sleep(0.01)
 
+    # Presse-papiers, vu d'un autre client
+
+    def coller_octets(self):
+        """Le PNG que recevrait un autre programme, ou None."""
+        r = subprocess.run([PYTHON, "-B", os.path.join(RACINE, "tests", "colleur.py")], env=self.env,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+        if r.returncode == 3:
+            return None
+        assert r.returncode == 0, r.stderr.decode()
+        return r.stdout
+
+    def coller(self):
+        octets = self.coller_octets()
+        if octets is None or not octets.startswith(b"\x89PNG"):      # un texte n'est pas une image
+            return None
+        return Image.open(BytesIO(octets)).convert("RGB")
+
+    def copier_texte(self, texte):
+        """Un autre programme prend le presse-papiers, et le garde jusqu'à la fin du banc."""
+        if not shutil.which("xclip"):
+            raise unittest.SkipTest("xclip absent")
+        p = self._lancer(["xclip", "-selection", "clipboard", "-quiet"], stdin=subprocess.PIPE)
+        p.stdin.write(texte.encode())
+        p.stdin.close()
+        time.sleep(0.15)
+        return p
+
+    def arreter(self, p):
+        """Arrête un programme lancé ici, et lui seul."""
+        if p.poll() is None:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            p.wait(5)
+        for flux in (p.stdin, p.stdout, p.stderr):
+            if flux:
+                flux.close()
+
+    def regler(self, **valeurs):
+        """Écrit les réglages lus au prochain lancement."""
+        chemin = os.path.join(self.env["XDG_CONFIG_HOME"], "depoli-capture", "reglages.json")
+        os.makedirs(os.path.dirname(chemin), exist_ok=True)
+        with open(chemin, "w") as f:
+            json.dump(valeurs, f)
+
     # Écran
 
     def peindre(self, image):
@@ -168,8 +232,9 @@ class Banc:
             self._pinceau = self._fond.create_gc()
         donnees = image.convert("RGB").tobytes("raw", "BGRX")
         pas = image.width * 4
-        for y in range(0, image.height, 32):
-            h = min(32, image.height - y)
+        tranche = max(1, 200_000 // pas)         # une requête X est limitée en taille
+        for y in range(0, image.height, tranche):
+            h = min(tranche, image.height - y)
             self._fond.put_image(self._pinceau, 0, y, image.width, h, X.ZPixmap, 24, 0,
                                  donnees[y * pas:(y + h) * pas])
         self.racine.change_attributes(background_pixmap=self._fond)

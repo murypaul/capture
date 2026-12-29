@@ -47,7 +47,7 @@ def rect(widget):
 def commandes():
     """Les commandes visibles des deux barres."""
     f = fenetre()
-    return {nom: rect(w) for barre in (f.haute, f.basse) for nom, w in barre.commandes.items() if w.get_visible()}
+    return {nom: rect(w) for barre in (f.haute, f.basse) for nom, w in barre.commandes.items() if w.get_mapped()}
 
 
 def etat():

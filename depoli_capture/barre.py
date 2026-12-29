@@ -108,7 +108,7 @@ class Curseur:
         ligne.show_all()
         self.boite.add_events(Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK)
         self.echelle.connect("value-changed", self._glisse)
-        self.echelle.connect("button-release-event", lambda *_: GLib.idle_add(self._fin))
+        self.echelle.connect("button-release-event", self._lache_souris)
         for w in (self.boite, self.echelle, self.champ):
             w.connect("scroll-event", self._molette)
         self.champ.connect("key-press-event", self._touche)
@@ -138,6 +138,10 @@ class Curseur:
     def _glisse(self, echelle):
         if not self.muet:
             self._mettre(self.crans[int(round(echelle.get_value()))])
+
+    def _lache_souris(self, *_):
+        GLib.idle_add(self._fin)
+        return False                # GTK doit voir le relâchement, sinon le curseur reste saisi
 
     def _fin(self):
         if self.attente:

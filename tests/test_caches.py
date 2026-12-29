@@ -207,5 +207,120 @@ class PressePapiers(unittest.TestCase):
         self.assertEqual(r.offres, [])
 
 
+    def rognage(self):
+        e = neuf()
+        r = Doublure(e)
+        e.rogner((100, 100, 500, 300))
+        self.suivi(r)
+        return e, r
+
+    def test_c2_36_annuler_un_rognage(self):
+        e, r = self.rognage()
+        e.annuler()
+        self.retenu(r)
+        r.copier()
+        self.assertTrue(r.en_presse())
+
+    def test_c2_36_partie_otee_apres_rotation_et_second_rognage(self):
+        e, r = self.rognage()
+        e.transformer("droite")
+        self.suivi(r)
+        e.rogner((0, 0, 200, 200))
+        self.suivi(r)
+        e.annuler()
+        self.retenu(r)
+
+    def trait(self, epaisseur, interieur="vide"):
+        e = neuf(interieur_dessin=interieur, epaisseur_dessin=epaisseur, contour_dessin="#000000")
+        r = Doublure(e)
+        e.choisir_outil("dessin")
+        tirer(e, (100, 100), (400, 130))
+        r.synchroniser()
+        return e, r
+
+    def test_c2_36_trait_de_8_px_retenu(self):
+        for operation in ("annuler", "supprimer", "pousser", "amincir"):
+            with self.subTest(operation=operation):
+                e, r = self.trait(8)
+                if operation == "pousser":
+                    e.pousser(0, 1)
+                elif operation == "amincir":
+                    e.regler("epaisseur", 7)
+                else:
+                    getattr(e, operation)()
+                self.retenu(r)
+
+    def test_c2_36_trait_epaissi_ou_tourne_suivi(self):
+        e, r = self.trait(8)
+        e.regler("epaisseur", 12)
+        self.suivi(r)
+        for operation in ("droite", "miroir_h", "gauche", "miroir_v"):
+            with self.subTest(operation=operation):
+                e.transformer(operation)
+                self.suivi(r)
+
+    def test_c2_36_trait_de_7_px_suivi(self):
+        e, r = self.trait(7)
+        e.supprimer()
+        self.suivi(r)
+
+
+class FlouSurAplat(unittest.TestCase):
+    """Le flou se calcule sur ce qu'on voit sous lui, jamais sur ce qu'un aplat cache."""
+
+    def rendu(self, couleur):
+        image = Image.new("RGB", TAILLE, (255, 255, 255))
+        image.paste(couleur, (200, 150, 300, 250))     # le secret : une grande surface colorée
+        return ob.Rendu(image)
+
+    def sorties(self, aplat, flou):
+        """La sortie avec deux secrets différents, avec la même pile d'objets."""
+        return [self.rendu(c).aplatir((aplat, flou)).tobytes() for c in ((220, 20, 20), (20, 20, 220))]
+
+    def flou(self):
+        return ob.Objet("cadre", ((100, 100), (400, 300)), 2, interieur="flou", epaisseur=0, graine=12345)
+
+    def test_c2_36_flou_sur_aplat_ignore_ce_qui_est_cache(self):
+        aplats = {
+            "couleur": ob.Objet("cadre", ((150, 120), (350, 280)), 1, interieur="couleur", epaisseur=0,
+                                remplissage="#000000"),
+            "contour plein": ob.Objet("cadre", ((190, 140), (310, 260)), 1, contour="#000000", epaisseur=100),
+            "trait": ob.Objet("dessin", ((190, 200), (310, 200)), 1, contour="#000000", epaisseur=140),
+            "fond de texte": ob.Objet("texte", ((180, 130),), 1, fond="#000000", taille=72,
+                                      texte="        \n        "),
+        }
+        for nom, aplat in aplats.items():
+            with self.subTest(aplat=nom):
+                if nom == "fond de texte":
+                    x, y, l, h = ob.boite(aplat)
+                    self.assertTrue(x <= 200 and y <= 150 and x + l >= 300 and y + h >= 250, (x, y, l, h))
+                a, b = self.sorties(aplat, self.flou())
+                self.assertTrue(a == b, "le flou dépend de ce que l'aplat cache")
+
+    def test_c2_36_sans_aplat_le_secret_change_le_flou(self):
+        """Témoin : sans rien dessous, les deux secrets donnent bien deux flous."""
+        a, b = self.sorties(ob.Objet("cadre", ((600, 100), (700, 200)), 1, interieur="couleur"), self.flou())
+        self.assertTrue(a != b)
+
+    def test_c2_36_l_aplat_retire_ou_deplace_change_le_cache_du_flou(self):
+        rendu = self.rendu((220, 20, 20))
+        aplat = ob.Objet("cadre", ((150, 120), (350, 280)), 1, interieur="couleur", epaisseur=0,
+                         remplissage="#000000")
+        dessous = rendu.aplatir((aplat, self.flou())).tobytes()
+        seul = rendu.aplatir((self.flou(),)).tobytes()
+        self.assertTrue(dessous != seul)
+        self.assertTrue(rendu.aplatir((aplat, self.flou())).tobytes() == dessous)
+        ailleurs = aplat.avec(pts=((600, 120), (800, 280)))
+        zone = (100, 100, 400, 300)
+        self.assertTrue(rendu.aplatir((ailleurs, self.flou())).crop(zone).tobytes()
+                        == rendu.aplatir((self.flou(),)).crop(zone).tobytes())
+
+    def test_c2_19_jamais_sur_des_pixels_floutes(self):
+        rendu = self.rendu((220, 20, 20))
+        premier = self.flou().avec(ident=1, graine=999)
+        ensemble = rendu.aplatir((premier, self.flou()))
+        self.assertTrue(ensemble.tobytes() == rendu.aplatir((self.flou(),)).tobytes())
+
+
 if __name__ == "__main__":
     unittest.main()

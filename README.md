@@ -10,7 +10,7 @@ Version 0.1.0, en développement. X11 seulement : sous Wayland, le programme aff
 ./depoli-capture
 ```
 
-Il faut le Python du système avec PyGObject, GTK 3, cairo et Pillow. Aucun programme ne reste en mémoire et rien n'est installé : la touche Impr. écran du système ne change pas.
+Il faut le Python du système avec PyGObject, GTK 3, cairo et Pillow. Aucun programme résident et rien n'est installé : la touche Impr. écran du système ne change pas. Sans gestionnaire de presse-papiers, le programme attend, invisible, qu'une autre copie remplace la sienne, pour que l'image reste collable.
 
 | Option | Effet |
 |---|---|
@@ -24,7 +24,7 @@ Il faut le Python du système avec PyGObject, GTK 3, cairo et Pillow. Aucun prog
 
 L'écran se fige. Tracer la zone et relâcher : elle est copiée. Échap ou clic droit annule, et le presse-papiers reste tel quel. Impr. écran ou Entrée prend l'écran sous la souris, Ctrl+A tous les écrans.
 
-Une vignette apparaît 4 secondes. Un clic l'ouvre dans la retouche. Maj tenue au relâchement ouvre directement la retouche, sans rien copier.
+Une vignette apparaît 4 secondes, ou tant que la souris reste dessus. Un clic l'ouvre dans la retouche. Maj tenue au relâchement ouvre directement la retouche, sans rien copier.
 
 ## Retoucher
 
@@ -32,15 +32,15 @@ Quatre outils : Cadre (C), Flèche (F), Texte (T), Dessin (D). L'intérieur d'un
 
 Aussi : Rogner (X), tourner (R, Maj+R), miroirs (H, V), zoom (molette, +, -, 1, 0), déplacement de la vue (bouton du milieu, Espace ou Maj + flèches), Annuler (Ctrl+Z), Rétablir (Ctrl+Maj+Z), Suppr.
 
-« Copier » (Entrée ou Ctrl+C) et « Enregistrer » (Ctrl+S) laissent la fenêtre ouverte. Échap ou la croix la ferme.
+« Copier » (Entrée ou Ctrl+C) et « Enregistrer » (Ctrl+S) laissent la fenêtre ouverte. La croix la ferme ; Échap abandonne d'abord le geste, la saisie ou la sélection en cours, puis la ferme. Une question est posée si l'image affichée n'est ni au presse-papiers ni enregistrée.
 
 ### Le presse-papiers
 
 Ouverte par la vignette, la retouche tient le presse-papiers à jour après chaque modification, tant qu'aucune autre copie ne l'a remplacé. Le bouton affiche « Copié » quand le presse-papiers contient l'image affichée.
 
-Exception : si une modification remontrait ce qu'un flou, un aplat de couleur ou le fond d'un texte masquait (annuler, supprimer, déplacer, réduire ou vider le cache), le presse-papiers n'est pas touché. Le bouton redevient « Copier », et il faut le demander.
+Exception : si une modification remontrait ce qui était caché, le presse-papiers n'est pas touché. Le bouton redevient « Copier », et il faut le demander. Est caché ce que couvrent un flou, un aplat de couleur, le fond d'un texte ou un trait de dessin de 8 px ou plus, ainsi que tout ce qu'un rognage a ôté (annuler, supprimer, déplacer, réduire, amincir ou vider le cache, annuler un rognage).
 
-Cette protection ne porte pas sur les traits, les flèches, ni le rognage : annuler un rognage remet dans le presse-papiers la partie qui avait été ôtée. Un gestionnaire qui garde un historique des copies conserve aussi l'image d'origine. Pour un secret, tenir Maj au relâchement : rien n'est copié avant « Copier ».
+Cette protection ne porte pas sur les traits de moins de 8 px, les flèches, les contours de cadre qui ne le remplissent pas, ni les lettres d'un texte sans fond. Un gestionnaire qui garde un historique des copies conserve aussi l'image d'origine. Pour un secret, tenir Maj au relâchement : rien n'est copié avant « Copier ».
 
 ### Ce que le flou ne cache pas
 
@@ -50,6 +50,8 @@ Le flou est une mosaïque calculée à partir d'un résumé de la zone : quelque
 - un surlignage, une pastille ou toute autre grande surface colorée ;
 - souvent, qu'une case est cochée ou qu'une zone est pleine ;
 - la longueur : un flou tracé au ras d'un mot de passe en donne la largeur.
+
+Un flou posé sur un aplat est calculé sur ce qu'on voit, aplat compris. Retirer ensuite l'aplat recalcule le flou sur ce qui était dessous.
 
 Pour un secret, préférer le cadre plein (intérieur « Couleur »), tracé plus large que le texte.
 
@@ -71,5 +73,7 @@ Quand la capture brute a été enregistrée au lancement, le premier enregistrem
 ```
 /usr/bin/python3 -B -m unittest discover -s tests -t .
 ```
+
+Les essais de fenêtre se déroulent dans un écran en mémoire, jamais sur le bureau. Il leur faut Xvfb (dans le PATH, ou désigné par `DEPOLI_CAPTURE_XVFB`), python3-xlib, xclip, setxkbmap, xrandr, csd-clipboard et, pour un essai, muffin. Sans Xvfb, ils sont sautés. Comptez cinq minutes.
 
 Licence : GNU GPL, version 3 (fichier `LICENSE`).

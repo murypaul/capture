@@ -14,6 +14,7 @@ from .reglages import ROUGE  # noqa: E402
 
 MARGE_X, MARGE_Y = 6, 2
 BORD = 8            # pixels d'écran : la prise d'un objet rempli ou flouté
+TRAIT_CACHE = 8     # pixels d'image : un trait de dessin aussi large masque ce qu'il couvre
 FAMILLES = {"sans": "DejaVu Sans", "serif": "DejaVu Serif", "fixe": "DejaVu Sans Mono"}
 
 
@@ -108,8 +109,33 @@ def masque_plein(points, x, y, l, h):
     return masque
 
 
+def _atteint(o, zone):
+    """L'objet peut-il peindre dans la zone ? Large : flèche, trait et lettres débordent de la boîte."""
+    x, y, l, h = boite(o)
+    m = 16 if o.genre == "texte" else 4 * o.epaisseur + 8
+    zx, zy, zl, zh = zone
+    return x - m < zx + zl and zx < x + l + m and y - m < zy + zh and zy < y + h + m
+
+
+def _sous_le_flou(dessous, zone):
+    """Ce qui, parmi les objets posés avant, se voit sur la capture sous un flou : tout, sauf les autres flous."""
+    nets = []
+    for o in dessous:
+        if o.genre in ("cadre", "dessin") and o.interieur == "flou":
+            if not (o.contour and o.epaisseur):
+                continue
+            o = o.avec(interieur="vide")
+        if _atteint(o, zone):
+            nets.append(o)
+    return tuple(nets)
+
+
 class Rendu:
-    """Dessine les objets sur une capture. L'état d'un flou se lit toujours dans la capture, jamais sur un rendu."""
+    """Dessine les objets sur une capture.
+
+    L'état d'un flou se lit dans la capture couverte des objets posés avant lui, sans leurs flous :
+    jamais ce qu'un aplat cache, jamais des pixels déjà floutés.
+    """
 
     def __init__(self, image):
         """image : la capture dans la vue courante, sans aucun objet (Pillow RGB)."""
@@ -127,30 +153,37 @@ class Rendu:
         x1, y1 = min(self.largeur, x + l), min(self.hauteur, y + h)
         return (x0, y0, x1 - x0, y1 - y0) if x1 > x0 and y1 > y0 else None
 
-    def tuile(self, o):
+    def _etat(self, zone, sous):
+        cle = (zone, sous)
+        if cle not in self._etats:
+            if len(self._etats) > 64:
+                self._etats.clear()
+            x, y, l, h = zone
+            vu = image_de(self.composer(sous, zone)) if sous else self.image.crop((x, y, x + l, y + h))
+            self._etats[cle] = flou.etat(vu)
+        return self._etats[cle]
+
+    def tuile(self, o, dessous=()):
+        """dessous : les objets posés avant celui-ci."""
         zone = self.zone(o)
         if zone is None:
             return None, None
-        cle = (zone, o.grain, o.graine)
+        sous = _sous_le_flou(dessous, zone)
+        cle = (zone, o.grain, o.graine, sous)
         connue = self._tuiles.get(o.ident)
         if connue is None or connue[0] != cle:
-            x, y, l, h = zone
-            if zone not in self._etats:
-                if len(self._etats) > 64:
-                    self._etats.clear()
-                self._etats[zone] = flou.etat(self.image.crop((x, y, x + l, y + h)))
-            connue = (cle, surface_de(flou.blocs(self._etats[zone], l, h, o.grain, o.graine)))
+            connue = (cle, surface_de(flou.blocs(self._etat(zone, sous), zone[2], zone[3], o.grain, o.graine)))
             self._tuiles[o.ident] = connue
         return zone, connue[1]
 
     def rendre(self, cr, objets):
         """Les objets dans l'ordre du tracé ; le contour après l'intérieur."""
-        for o in objets:
+        for i, o in enumerate(objets):
             cr.save()
-            getattr(self, "_" + o.genre)(cr, o)
+            getattr(self, "_" + o.genre)(cr, o, objets[:i])
             cr.restore()
 
-    def _cadre(self, cr, o):
+    def _cadre(self, cr, o, dessous):
         x, y, l, h = boite(o)
         if l < 1 or h < 1:
             return
@@ -160,7 +193,7 @@ class Rendu:
             cr.rectangle(x, y, l, h)
             cr.fill()
         elif o.interieur == "flou":
-            zone, tuile = self.tuile(o)
+            zone, tuile = self.tuile(o, dessous)
             if tuile is not None:
                 cr.set_antialias(cairo.ANTIALIAS_NONE)
                 cr.set_source_surface(tuile, zone[0], zone[1])
@@ -179,7 +212,7 @@ class Rendu:
                 cr.rectangle(x + e / 2, y + e / 2, l - e, h - e)
                 cr.stroke()
 
-    def _dessin(self, cr, o):
+    def _dessin(self, cr, o, dessous):
         if len(o.pts) < 2:
             return
         if o.interieur != "vide":
@@ -189,7 +222,7 @@ class Rendu:
                 if o.interieur == "couleur":
                     teinte(cr, o.remplissage)
                 else:
-                    zone, tuile = self.tuile(o)
+                    zone, tuile = self.tuile(o, dessous)
                     cr.set_source_surface(tuile, zone[0], zone[1])
                     cr.get_source().set_filter(cairo.FILTER_NEAREST)
                 cr.save()
@@ -210,7 +243,7 @@ class Rendu:
             _chemin(cr, o.pts)
             cr.stroke()
 
-    def _fleche(self, cr, o):
+    def _fleche(self, cr, o, _dessous):
         (ax, ay), (bx, by) = o.pts
         longueur = math.hypot(bx - ax, by - ay)
         if not longueur:
@@ -229,7 +262,7 @@ class Rendu:
         cr.close_path()
         cr.fill()
 
-    def _texte(self, cr, o):
+    def _texte(self, cr, o, _dessous):
         if not o.texte:
             return
         x, y, l, h = boite(o)
@@ -347,26 +380,50 @@ def poignees(o, echelle):
 
 # Ce que les caches ôtent à la vue, dans le repère de la capture d'origine
 
+def _trait_plein(points, epaisseur, x, y, l, h):
+    """Masque (Pillow L) des pixels qu'un trait de cette épaisseur couvre entièrement."""
+    from PIL import Image
+
+    a8 = cairo.ImageSurface(cairo.FORMAT_A8, l, h)
+    cr = cairo.Context(a8)
+    cr.translate(-x, -y)
+    cr.set_line_width(epaisseur)
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    cr.set_line_join(cairo.LINE_JOIN_ROUND)
+    _chemin(cr, points)
+    cr.stroke()
+    a8.flush()
+    forme = Image.frombytes("L", (l, h), bytes(a8.get_data()), "raw", "L", a8.get_stride())
+    return forme.point([0] * 255 + [255])
+
+
 def _masque_des_caches(etat, taille):
-    """Masque (Pillow L) des pixels cachés par un flou, un aplat de couleur ou le fond d'un texte."""
+    """Masque (Pillow L) de ce qui est caché : flou, aplat de couleur, fond d'un texte, trait de dessin épais."""
     from PIL import Image
 
     vue, objets = etat
     masque = Image.new("L", taille, 0)
     for o in objets:
         if o.genre == "dessin":
-            if o.interieur == "vide" or len(o.pts) < 2:
+            forme_pleine = o.interieur != "vide"
+            epais = o.epaisseur if o.contour and o.epaisseur >= TRAIT_CACHE else 0
+            if not (forme_pleine or epais) or len(o.pts) < 2:
                 continue
             points = tuple(geometrie.vers_origine(vue, p) for p in o.pts)
             xs, ys = [p[0] for p in points], [p[1] for p in points]
-            x, y = max(0, math.floor(min(xs)) - 1), max(0, math.floor(min(ys)) - 1)
-            l = min(taille[0], math.ceil(max(xs)) + 1) - x
-            h = min(taille[1], math.ceil(max(ys)) + 1) - y
-            if l > 0 and h > 0:
+            marge = epais // 2 + 1
+            x, y = max(0, math.floor(min(xs)) - marge), max(0, math.floor(min(ys)) - marge)
+            l = min(taille[0], math.ceil(max(xs)) + marge) - x
+            h = min(taille[1], math.ceil(max(ys)) + marge) - y
+            if l <= 0 or h <= 0:
+                continue
+            if forme_pleine:
                 a8 = masque_plein(points, x, y, l, h)
                 a8.flush()
-                forme = Image.frombuffer("L", (l, h), bytes(a8.get_data()), "raw", "L", a8.get_stride(), 1)
+                forme = Image.frombytes("L", (l, h), bytes(a8.get_data()), "raw", "L", a8.get_stride())
                 masque.paste(255, (x, y), forme)
+            if epais:
+                masque.paste(255, (x, y), _trait_plein(points, epais, x, y, l, h))
             continue
         if o.genre == "cadre":
             x, y, l, h = boite(o)
@@ -387,9 +444,15 @@ def _masque_des_caches(etat, taille):
 
 
 def devoile(ancien, nouveau, taille):
-    """L'état nouveau montre-t-il un pixel que l'état ancien cachait ? taille : celle de la capture d'origine."""
-    from PIL import ImageChops
+    """L'état nouveau montre-t-il un pixel que l'état ancien cachait ? taille : celle de la capture d'origine.
 
-    reste = ImageChops.subtract(_masque_des_caches(ancien, taille), _masque_des_caches(nouveau, taille))
+    Est caché ce que couvre un cache, et tout ce qu'un rognage a ôté.
+    """
+    from PIL import Image, ImageChops
+
+    x, y, l, h = ancien[0][:4]
+    cache = Image.new("L", taille, 255)
+    cache.paste(_masque_des_caches(ancien, taille).crop((x, y, x + l, y + h)), (x, y))
+    reste = ImageChops.subtract(cache, _masque_des_caches(nouveau, taille))
     x, y, l, h = nouveau[0][:4]
     return reste.crop((x, y, x + l, y + h)).getbbox() is not None
