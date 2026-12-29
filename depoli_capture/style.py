@@ -27,6 +27,8 @@ window.depoli, dialog.depoli, .depoli.vignette, .depoli .dialog-vbox, .depoli .d
 .depoli button.police-fixe label { font-family: "DejaVu Sans Mono"; }
 .depoli .segments { background-color: #1e1e1e; border-radius: 8px; }
 .depoli .separateur { background-color: #464646; min-width: 1px; margin: 12px 5px; }
+.depoli .barre.bas .separateur { margin: 12px 2px; }
+.depoli viewport { background-color: transparent; }
 .depoli button.nuance { padding: 0; min-width: 26px; min-height: 26px; }
 .depoli scale { padding: 0 6px; min-height: 22px; }
 .depoli entry {

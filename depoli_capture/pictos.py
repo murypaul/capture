@@ -1,4 +1,4 @@
-"""Pictogrammes au trait (repère de 20 x 20), repris de la maquette et de Dépoli, dans la couleur du bouton."""
+"""Pictogrammes au trait (repère de 20 x 20), repris de Dépoli, dans la couleur du bouton."""
 import math
 import re
 

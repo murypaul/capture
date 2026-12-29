@@ -42,8 +42,13 @@ class Selection(Gtk.Window):
         # Impr. écran ou Entrée encore tenue : ses répétitions ne prennent rien.
         self.tenues = capture.touches_enfoncees()
         ecran = self.get_screen()
-        self._veille = [ecran.connect(nom, lambda *_: self._finir(None, Gdk.CURRENT_TIME))
-                        for nom in ("monitors-changed", "size-changed")]
+        self._taille_ecran = ecran.get_width(), ecran.get_height()
+        self._veille = [ecran.connect(nom, self._ecrans_changes) for nom in ("monitors-changed", "size-changed")]
+
+    def _ecrans_changes(self, ecran):
+        """Le signal peut venir sans que rien n'ait bougé : seule une vraie différence fait abandonner."""
+        if (ecran.get_width(), ecran.get_height()) != self._taille_ecran or capture.moniteurs(self.s) != self.ecrans:
+            self._finir(None, Gdk.CURRENT_TIME)
 
     def ouvrir(self):
         self.show()

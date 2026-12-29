@@ -9,10 +9,11 @@ gi.require_version("Pango", "1.0")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import Pango, PangoCairo  # noqa: E402
 
-from . import flou  # noqa: E402
+from . import flou, geometrie  # noqa: E402
 from .reglages import ROUGE  # noqa: E402
 
 MARGE_X, MARGE_Y = 6, 2
+BORD = 8            # pixels d'écran : la prise d'un objet rempli ou flouté
 FAMILLES = {"sans": "DejaVu Sans", "serif": "DejaVu Serif", "fixe": "DejaVu Sans Mono"}
 
 
@@ -311,6 +312,25 @@ def touche(o, p, tolerance):
     return o.genre == "dessin" and o.interieur != "vide" and _dans_polygone(p, o.pts)
 
 
+def rempli(o):
+    return o.genre in ("cadre", "dessin") and o.interieur != "vide"
+
+
+def prise(o, p, echelle):
+    """Le point p (image) permet-il de tirer l'objet ? Rempli ou flouté : par son bord seulement."""
+    tolerance = 6 / echelle
+    if not rempli(o):
+        return touche(o, p, tolerance)
+    trait = o.epaisseur if o.contour else 0
+    bord = max(BORD / echelle, trait)
+    if o.genre == "cadre":
+        x, y, l, h = boite(o)
+        if not (x - tolerance <= p[0] <= x + l + tolerance and y - tolerance <= p[1] <= y + h + tolerance):
+            return False
+        return not (x + bord < p[0] < x + l - bord and y + bord < p[1] < y + h - bord)
+    return any(_distance_segment(p, a, b) <= bord for a, b in zip(o.pts, o.pts[1:] + o.pts[:1]))
+
+
 def poignees(o, echelle):
     """Les poignées, en pixels d'écran depuis l'origine de l'image.
 
@@ -323,3 +343,53 @@ def poignees(o, echelle):
     x, y, l, h = (v * echelle for v in boite(o))
     m = 9 if min(l, h) < 34 else 0
     return [(x - m, y - m), (x + l + m, y - m), (x - m, y + h + m), (x + l + m, y + h + m)]
+
+
+# Ce que les caches ôtent à la vue, dans le repère de la capture d'origine
+
+def _masque_des_caches(etat, taille):
+    """Masque (Pillow L) des pixels cachés par un flou, un aplat de couleur ou le fond d'un texte."""
+    from PIL import Image
+
+    vue, objets = etat
+    masque = Image.new("L", taille, 0)
+    for o in objets:
+        if o.genre == "dessin":
+            if o.interieur == "vide" or len(o.pts) < 2:
+                continue
+            points = tuple(geometrie.vers_origine(vue, p) for p in o.pts)
+            xs, ys = [p[0] for p in points], [p[1] for p in points]
+            x, y = max(0, math.floor(min(xs)) - 1), max(0, math.floor(min(ys)) - 1)
+            l = min(taille[0], math.ceil(max(xs)) + 1) - x
+            h = min(taille[1], math.ceil(max(ys)) + 1) - y
+            if l > 0 and h > 0:
+                a8 = masque_plein(points, x, y, l, h)
+                a8.flush()
+                forme = Image.frombuffer("L", (l, h), bytes(a8.get_data()), "raw", "L", a8.get_stride(), 1)
+                masque.paste(255, (x, y), forme)
+            continue
+        if o.genre == "cadre":
+            x, y, l, h = boite(o)
+            aplat = o.contour and o.epaisseur and 2 * o.epaisseur >= min(l, h)
+            if o.interieur == "vide" and not aplat:
+                continue
+        elif o.genre == "texte" and o.fond and o.texte:
+            x, y, l, h = boite(o)
+        else:
+            continue
+        coins = geometrie.vers_origine(vue, (x, y)), geometrie.vers_origine(vue, (x + l, y + h))
+        x0, x1 = sorted(math.floor(c[0]) for c in coins)
+        y0, y1 = sorted(math.floor(c[1]) for c in coins)
+        x0, y0, x1, y1 = max(0, x0), max(0, y0), min(taille[0], x1), min(taille[1], y1)
+        if x1 > x0 and y1 > y0:
+            masque.paste(255, (x0, y0, x1, y1))
+    return masque
+
+
+def devoile(ancien, nouveau, taille):
+    """L'état nouveau montre-t-il un pixel que l'état ancien cachait ? taille : celle de la capture d'origine."""
+    from PIL import ImageChops
+
+    reste = ImageChops.subtract(_masque_des_caches(ancien, taille), _masque_des_caches(nouveau, taille))
+    x, y, l, h = nouveau[0][:4]
+    return reste.crop((x, y, x + l, y + h)).getbbox() is not None

@@ -1,5 +1,11 @@
-"""Banc des essais : un Xephyr isolé, le programme lancé dedans, souris et clavier simulés par XTEST."""
+"""Banc des essais : un Xephyr isolé, le programme lancé dedans, souris et clavier simulés par XTEST.
+
+Il se loge dans le serveur X désigné par DISPLAY : tout essai qui l'emploie doit n'être lancé que sur
+demande (DEPOLI_CAPTURE_ESSAIS_X=1), jamais par la seule suite « discover ».
+"""
+import json
 import os
+import select
 import shutil
 import signal
 import subprocess
@@ -35,11 +41,14 @@ class Banc:
         assert self.nom != ":0", "jamais le bureau réel"
         self.processus = []
         commande = ["Xephyr", self.nom, "-screen", f"{largeur}x{hauteur}", "-noreset", "-ac"]
-        # Xephyr dans une fenêtre jamais affichée : rien ne paraît sur le bureau, et la souris réelle
-        # ne peut pas s'inviter dans les essais.
+        # Xephyr -parent peut afficher lui-même la fenêtre qu'on lui donne : on lui donne donc l'enfant
+        # d'une fenêtre jamais affichée. Affiché ou non, un tel enfant n'apparaît pas à l'écran, et la
+        # souris réelle ne peut pas s'inviter dans les essais.
         self.hote = display.Display(os.environ.get("DISPLAY"))
         ecran_hote = self.hote.screen()
-        self.parent = ecran_hote.root.create_window(0, 0, largeur, hauteur, 0, ecran_hote.root_depth)
+        self.abri = ecran_hote.root.create_window(0, 0, largeur, hauteur, 0, ecran_hote.root_depth,
+                                                  override_redirect=True)
+        self.parent = self.abri.create_window(0, 0, largeur, hauteur, 0, ecran_hote.root_depth)
         self.hote.sync()
         self.serveur = self._lancer(commande + ["-parent", hex(self.parent.id)], env=dict(os.environ))
         fin = time.time() + 10
@@ -51,6 +60,9 @@ class Banc:
                 if time.time() > fin:
                     raise
                 time.sleep(0.05)
+        if self.parent.get_attributes().map_state == X.IsViewable:
+            self.serveur.kill()
+            raise RuntimeError("Xephyr s'affiche sur le bureau : essais abandonnés")
         self.racine = self.d.screen().root
         self.env = {k: v for k, v in os.environ.items()
                     if k not in ("WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "XAUTHORITY")}
@@ -59,7 +71,7 @@ class Banc:
                         XDG_CONFIG_HOME=os.path.join(self.dossier, "config"),
                         XDG_RUNTIME_DIR=os.path.join(self.dossier, "runtime"),
                         DEPOLI_CAPTURE_TRACE="1", GDK_SCALE=str(echelle), GDK_BACKEND="x11",
-                        GVFS_DISABLE_FUSE="1")
+                        GVFS_DISABLE_FUSE="1", GTK_IM_MODULE="gtk-im-context-simple", XMODIFIERS="@im=none")
         self.gestionnaire = None
         if presse:
             self.lancer_presse()
@@ -89,8 +101,9 @@ class Banc:
                     p.wait(2)
                 except subprocess.TimeoutExpired:
                     continue
-            if p.stderr:
-                p.stderr.close()
+            for flux in (p.stdin, p.stdout, p.stderr):
+                if flux:
+                    flux.close()
         self.hote.close()
         shutil.rmtree(self.dossier, ignore_errors=True)
 
@@ -110,6 +123,28 @@ class Banc:
     def journal(self, p):
         with open(p.journal) as f:
             return f.read()
+
+    def pilote(self, *options, env=None):
+        """Le programme avec son guichet d'observation (tests/pilote.py)."""
+        journal = tempfile.NamedTemporaryFile("w+", dir=self.dossier, suffix=".log", delete=False)
+        p = self._lancer([PYTHON, "-B", os.path.join(RACINE, "tests", "pilote.py"), *options],
+                         env={**self.env, **(env or {})}, stderr=journal, stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE)
+        p.journal = journal.name
+        return p
+
+    def lire(self, p, expression):
+        p.stdin.write(expression.encode() + b"\n")
+        p.stdin.flush()
+        if not select.select([p.stdout], [], [], 15)[0]:
+            raise AssertionError(f"pas de réponse à {expression} :\n{self.journal(p)}")
+        ligne = p.stdout.readline()
+        if not ligne:
+            raise AssertionError(f"programme fini ({p.poll()}) :\n{self.journal(p)}")
+        reponse = json.loads(ligne)
+        if "erreur" in reponse:
+            raise AssertionError(reponse["erreur"])
+        return reponse["ok"]
 
     def trace(self, p, evenement, delai=10, nombre=1):
         def voir():

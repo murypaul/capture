@@ -1,5 +1,6 @@
 """La fenêtre de retouche : affichage, zoom, clavier, souris, presse-papiers qui suit."""
 import math
+import os
 
 import cairo
 from gi.repository import Gdk, GLib, Gtk
@@ -8,7 +9,8 @@ from . import geometrie, objets as ob, reglages, sortie, style, textes, trace
 from .barre import BarreBasse, BarreHaute
 from .editeur import Editeur
 
-MINIMUM = (830, 360)
+MINIMUM = (470, 300)
+LARGE = 830             # en dessous, les réglages passent sur une deuxième ligne
 PART = 0.85             # part de l'écran au plus, à l'ouverture
 MARGE = 12              # de chaque côté de l'image entière
 RESTE = 40              # pixels d'image toujours visibles quand on la déplace
@@ -26,11 +28,12 @@ MOINS = (Gdk.KEY_minus, Gdk.KEY_KP_Subtract)
 
 
 class Retouche(Gtk.Window):
-    def __init__(self, image, facteur, presse, suit, enregistree, fermee):
+    def __init__(self, image, facteur, presse, suit, brut, fermee):
         """image : capture d'origine (Pillow RGB).
 
         suit : le presse-papiers contient cette capture et doit suivre ses modifications.
-        enregistree : la capture brute est déjà dans un fichier. fermee(fenetre) : appelé une fois.
+        brut : (chemin, octets) du fichier où la capture brute a été écrite, ou None.
+        fermee(fenetre) : appelé une fois.
         """
         super().__init__(title=textes.NOM)
         style.poser()
@@ -40,7 +43,10 @@ class Retouche(Gtk.Window):
         self.editeur = Editeur(image.width, image.height, dict(self.lus))
         self._rendus = {}
         self.offert = self.editeur.etat() if suit else None
-        self.enregistre = self.editeur.etat() if enregistree else None
+        self.enregistre = self.editeur.etat() if brut else None
+        self.brut = brut
+        self._jugement = None
+        self._curseur = "crosshair"
         presse.perte = self._presse_perdue
         self.dialogue = None
         self.close_ = False
@@ -58,7 +64,11 @@ class Retouche(Gtk.Window):
                               | Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.SCROLL_MASK
                               | Gdk.EventMask.SMOOTH_SCROLL_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
         boite = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        boite.pack_start(self.haute, False, False, 0)
+        # La fenêtre descend sous la largeur d'une seule ligne : la barre passe alors à deux lignes.
+        cadre = Gtk.ScrolledWindow(can_focus=False)
+        cadre.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.NEVER)
+        cadre.add(self.haute)
+        boite.pack_start(cadre, False, False, 0)
         boite.pack_start(self.toile, True, True, 0)
         boite.pack_start(self.basse, False, False, 0)
         self.add(boite)
@@ -82,15 +92,21 @@ class Retouche(Gtk.Window):
     def ouvrir(self, libre, instant=Gdk.CURRENT_TIME):
         """libre : zone de travail de l'écran de la capture. La fenêtre n'est ni agrandie ni en plein écran."""
         x, y, el, eh = libre
-        barres = self.haute.get_preferred_height()[0] + self.basse.get_preferred_height()[0]
         l = math.ceil(self.editeur.largeur / self.s) + 2 * MARGE
-        h = math.ceil(self.editeur.hauteur / self.s) + 2 * MARGE + barres
         largeur = max(MINIMUM[0], min(l, int(el * PART)))
+        # Les barres prennent leur forme avant que la fenêtre ne se mesure : un réglage caché ne l'élargit pas.
+        self.get_child().show_all()
+        self.haute.disposer(largeur < LARGE)
+        self.haute.actualiser(self.editeur)
+        self.basse.actualiser(self.editeur)
+        barres = self.haute.get_preferred_height()[0] + self.basse.get_preferred_height()[0]
+        h = math.ceil(self.editeur.hauteur / self.s) + 2 * MARGE + barres
         hauteur = max(MINIMUM[1], min(h, int(eh * PART)))
         self.set_size_request(*MINIMUM)
         self.set_default_size(largeur, hauteur)
         self.move(x + max(0, (el - largeur) // 2), y + max(0, (eh - hauteur) // 2))
-        self.show_all()
+        self.toile.grab_focus()         # avant l'affichage : sinon GTK le donne à un nombre
+        self.show()
         self.toile.grab_focus()
         self.rafraichir()
         self.present_with_time(instant)
@@ -188,7 +204,15 @@ class Retouche(Gtk.Window):
             self.ox += (allocation.width - ancienne[0]) / 2
             self.oy += (allocation.height - ancienne[1]) / 2
             self._borner()
-        GLib.idle_add(self._afficher_zoom)
+        GLib.idle_add(self._disposer)
+
+    def _disposer(self):
+        if not self.close_:
+            etroit = self._taille[0] < LARGE
+            if etroit != self.haute.etroit:
+                self.haute.disposer(etroit)
+            self._afficher_zoom()
+        return False
 
     def rafraichir(self, plus_tard=False):
         if self.editeur.vue != self._vue_affichee:
@@ -202,6 +226,7 @@ class Retouche(Gtk.Window):
             self.synchroniser()
         self.haute.actualiser(self.editeur)
         self.basse.actualiser(self.editeur)
+        self.set_title(textes.TITRE_RETOUCHE.format(self.editeur.largeur, self.editeur.hauteur))
         self._bouton_copier()
         self._afficher_zoom()
 
@@ -344,7 +369,15 @@ class Retouche(Gtk.Window):
             p, _ = self._image(ev)
             self.editeur.bouger(p, bool(ev.state & Gdk.ModifierType.SHIFT_MASK))
             self.toile.queue_draw()
+        else:
+            p, echelle = self._image(ev)
+            self._montrer_curseur("move" if self.editeur.deplacable(p, echelle) else "crosshair")
         return True
+
+    def _montrer_curseur(self, nom):
+        if nom != self._curseur:
+            self._curseur = nom
+            self.toile.get_window().set_cursor(Gdk.Cursor.new_from_name(self.get_display(), nom))
 
     def _relache(self, _w, ev):
         if self.pan and ev.button in (1, 2):
@@ -523,11 +556,20 @@ class Retouche(Gtk.Window):
             self.offert = etat
 
     def synchroniser(self):
-        """Le presse-papiers suit la retouche, tant qu'il contient encore l'image de cette fenêtre."""
+        """Le presse-papiers suit la retouche, tant qu'il contient encore l'image de cette fenêtre.
+
+        Jamais pour y remontrer ce qu'un cache y masque : il faut alors un « Copier » explicite.
+        """
         e = self.editeur
         if (self.offert is not None and self.presse.possede and not e.geste and e.saisie is None
-                and self.offert != e.etat()):
+                and self.offert != e.etat() and not self._devoile()):
             self._offrir(Gdk.CURRENT_TIME)
+
+    def _devoile(self):
+        etats = (self.offert, self.editeur.etat())
+        if self._jugement is None or self._jugement[0] != etats:
+            self._jugement = etats, ob.devoile(*etats, self.original.size)
+        return self._jugement[1]
 
     def _suivre_apres(self):
         self._attente = None
@@ -555,11 +597,21 @@ class Retouche(Gtk.Window):
         vue, objets = etat = self.editeur.etat()
         octets, extension = sortie.encoder(self._rendu_de(vue).aplatir(objets), r["format"], r["qualite"])
         dossier = sortie.dossier(r["dossier"])
+        reste = None
+        if self.brut and sortie.intact(*self.brut):
+            dossier = os.path.dirname(self.brut[0])
         try:
-            sortie.enregistrer(octets, dossier, sortie.nom(), extension, not r["dossier"])
+            # Le premier enregistrement prend la place du fichier brut de ce lancement, s'il est intact.
+            if not (self.brut and sortie.remplacer(octets, *self.brut, extension)):
+                sortie.enregistrer(octets, dossier, sortie.nom(), extension, not r["dossier"])
+        except sortie.OrigineRestee as erreur:
+            reste = textes.ORIGINE_RESTEE.format(erreur.nouveau, erreur.ancien, erreur.strerror)
         except OSError as erreur:
             self._avertir(textes.ECHEC_DETAIL.format(dossier, erreur.strerror or erreur))
             return
+        self.brut = None
+        if reste:
+            self._avertir(reste)
         self.enregistre = etat
         trace("enregistre")
         if self._retour:

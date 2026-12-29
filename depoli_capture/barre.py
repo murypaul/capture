@@ -10,6 +10,7 @@ from .style import classes
 # Cases des réglages : couleur, curseur, intérieur ou style du texte, couleur ou grain.
 CASES = (28, 152, 110, 152)
 HAUTEUR = 36
+UNE_LIGNE, DEUX_LIGNES = 47, 91     # sans le filet du bas
 
 
 def _bouton(contenu, info=None, *noms):
@@ -196,27 +197,35 @@ class Curseur:
 
 
 class BarreHaute(Gtk.Box):
-    """Outils, réglages, format, Enregistrer, Copier."""
+    """Outils, réglages, Enregistrer, Copier : sur une ligne, ou les réglages sous les outils."""
 
     def __init__(self, actions):
-        super().__init__(spacing=1)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
         classes(self, "barre", "haut")
         self.actions = actions
         self.commandes = {}
+        self.etroit = False
+        self.ligne = Gtk.Box(spacing=1)
+        self.seconde = Gtk.Box()
+        self.pack_start(self.ligne, True, True, 0)
+        self.pack_start(self.seconde, True, True, 0)
 
         self.outils = {}
         for nom, info in (("cadre", textes.CADRE), ("fleche", textes.FLECHE),
                           ("texte", textes.TEXTE), ("dessin", textes.DESSIN)):
             b = _picto(nom, info, lambda n=nom: actions.outil(n))
-            self.pack_start(b, False, False, 0)
+            self.ligne.pack_start(b, False, False, 0)
             self.outils[nom] = self.commandes[nom] = b
-        self.pack_start(_separateur(), False, False, 0)
+        self.separateur = _separateur()
+        self.ligne.pack_start(self.separateur, False, False, 0)
 
+        self.reglages = Gtk.Box(spacing=3, valign=Gtk.Align.CENTER)
+        self.ligne.pack_start(self.reglages, False, False, 0)
         cases = []
         for largeur in CASES:
             case = Gtk.Box(valign=Gtk.Align.CENTER, spacing=1)
             case.set_size_request(largeur, HAUTEUR)
-            self.pack_start(case, False, False, 3)
+            self.reglages.pack_start(case, False, False, 0)
             cases.append(case)
 
         def dans(case, widget, nom):
@@ -271,12 +280,29 @@ class BarreHaute(Gtk.Box):
         self.enregistrer.set_size_request(98, -1)
         self.copier.connect("clicked", lambda _b: actions.copier())
         self.enregistrer.connect("clicked", lambda _b: actions.enregistrer())
-        self.pack_end(self.copier, False, False, 0)
-        self.pack_end(self.enregistrer, False, False, 4)
+        self.ligne.pack_end(self.copier, False, False, 0)
+        self.ligne.pack_end(self.enregistrer, False, False, 4)
         self.commandes.update(copier=self.copier, enregistrer=self.enregistrer)
 
         self.cle_trait = self.cle_remplissage = "contour"
         self.show_all()
+        self.separateur.set_no_show_all(True)
+        self.seconde.set_no_show_all(True)
+        self.disposer(False)
+
+    def disposer(self, etroit):
+        """etroit : les réglages passent sur une deuxième ligne, sous les outils."""
+        self.etroit = etroit
+        ancien = self.reglages.get_parent()
+        nouveau = self.seconde if etroit else self.ligne
+        if ancien is not nouveau:
+            ancien.remove(self.reglages)
+            nouveau.pack_start(self.reglages, False, False, 0)
+            if not etroit:      # juste après le séparateur des outils
+                self.ligne.reorder_child(self.reglages, len(self.outils) + 1)
+        self.separateur.set_visible(not etroit)
+        self.seconde.set_visible(etroit)
+        self.set_size_request(-1, DEUX_LIGNES if etroit else UNE_LIGNE)
 
     def _choisir_remplissage(self, couleur):
         self.actions.regler(self.cle_remplissage, couleur)
@@ -332,7 +358,7 @@ class BarreHaute(Gtk.Box):
 
 
 class BarreBasse(Gtk.Box):
-    """Zoom, rotations, miroirs, rognage, annulation ; dimensions et format à droite."""
+    """Zoom, rotations, miroirs, rognage, annulation ; format à droite."""
 
     def __init__(self, actions):
         super().__init__(spacing=2)
@@ -349,7 +375,7 @@ class BarreBasse(Gtk.Box):
         ajouter("un", un)
         ajouter("entiere", _picto("entiere", textes.ENTIERE, actions.image_entiere))
         self.zoom = classes(Gtk.Label(xalign=1), "discret")
-        self.zoom.set_size_request(52, -1)
+        self.zoom.set_size_request(46, -1)
         ajouter("zoom", self.zoom)
         self.pack_start(_separateur(), False, False, 0)
         for nom, info in (("gauche", textes.GAUCHE), ("droite", textes.DROITE),
@@ -364,12 +390,9 @@ class BarreBasse(Gtk.Box):
         ajouter("retablir", self.retablir)
 
         self.format = _bouton(textes.PNG, textes.FORMAT)
-        self.format.set_size_request(80, -1)
+        self.format.set_size_request(70, -1)
         self.pack_end(self.format, False, False, 0)
-        self.dimensions = classes(Gtk.Label(xalign=1), "discret")
-        self.dimensions.set_size_request(96, -1)
-        self.pack_end(self.dimensions, False, False, 4)
-        self.commandes.update(format=self.format, dimensions=self.dimensions)
+        self.commandes["format"] = self.format
         self._menu_format()
         self.show_all()
 
@@ -405,7 +428,6 @@ class BarreBasse(Gtk.Box):
         _marquer(self.rogner, "actif", editeur.outil == "rogner")
         self.annuler.set_sensitive(editeur.peut_annuler)
         self.retablir.set_sensitive(editeur.peut_retablir)
-        self.dimensions.set_text(textes.DIMENSIONS.format(editeur.largeur, editeur.hauteur))
         format_, qualite = editeur.reglages["format"], editeur.reglages["qualite"]
         texte = textes.PNG if format_ == "png" else textes.JPEG_QUALITE.format(qualite)
         self.format.get_child().set_text(texte)

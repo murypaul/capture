@@ -87,12 +87,11 @@ class Application:
         choix = reglages.lire()
         sortie = "fichier" if self.fichier else choix["sortie"]
         copie = sortie != "fichier" and self._offrir(zone, instant)
-        enregistre, detail = False, None
+        brut, detail = None, None      # brut : (chemin, octets) du fichier écrit par ce lancement
         titre = textes.COPIE
         if sortie != "presse-papiers":
             try:
-                self._enregistrer(zone, choix)
-                enregistre = True
+                brut = self._enregistrer(zone, choix)
                 titre = textes.COPIE_ENREGISTRE if copie else textes.ENREGISTRE
             except OSError as erreur:
                 from . import sortie as s_
@@ -104,7 +103,7 @@ class Application:
                 self.code = 1
         vignette = Vignette(
             zone, self.facteur, titre, detail,
-            lambda t: self.retoucher(zone, libre, t, copie, enregistre),
+            lambda t: self.retoucher(zone, libre, t, copie, brut),
             lambda retouchee: self._vignette_fermee(vignette, retouchee))
         self.fenetres.add(vignette)
         self.instance.montrer_vignette(vignette.fermer)
@@ -124,9 +123,10 @@ class Application:
         from . import sortie
 
         octets, extension = sortie.encoder(sortie.image_de_pixbuf(zone), choix["format"], choix["qualite"])
-        sortie.enregistrer(octets, sortie.dossier(choix["dossier"]), sortie.nom(), extension,
-                           not choix["dossier"])
+        chemin = sortie.enregistrer(octets, sortie.dossier(choix["dossier"]), sortie.nom(), extension,
+                                    not choix["dossier"])
         trace("enregistre")
+        return chemin, octets
 
     def _vignette_fermee(self, vignette, retouchee):
         self.instance.vignette_retiree()
@@ -137,11 +137,11 @@ class Application:
             self.presse.remettre()
         self.verifier_fin()
 
-    def retoucher(self, zone, libre, instant, copiee=False, enregistree=False):
+    def retoucher(self, zone, libre, instant, copiee=False, brut=None):
         from . import retouche, sortie
 
         fenetre = retouche.Retouche(sortie.image_de_pixbuf(zone), self.facteur, self.presse,
-                                    copiee and self.presse.possede, enregistree, self._retouche_fermee)
+                                    copiee and self.presse.possede, brut, self._retouche_fermee)
         self.fenetres.add(fenetre)
         fenetre.ouvrir(libre, instant)
 

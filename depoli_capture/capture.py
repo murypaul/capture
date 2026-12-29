@@ -9,12 +9,17 @@ def figer():
     racine = Gdk.get_default_root_window()
     facteur = racine.get_scale_factor()
     image = Gdk.pixbuf_get_from_window(racine, 0, 0, racine.get_width(), racine.get_height())
+    return image, moniteurs(facteur), facteur
+
+
+def moniteurs(facteur):
+    """Les écrans [(x, y, l, h)], en pixels physiques."""
     affichage = Gdk.Display.get_default()
     ecrans = []
     for i in range(affichage.get_n_monitors()):
         g = affichage.get_monitor(i).get_geometry()
         ecrans.append((g.x * facteur, g.y * facteur, g.width * facteur, g.height * facteur))
-    return image, ecrans, facteur
+    return ecrans
 
 
 def ecran_au_point(ecrans, p):

@@ -300,7 +300,8 @@ class Editeur:
     def appuyer(self, p, echelle=1.0, double=False):
         """p : pixels de l'image ; echelle : pixels d'écran par pixel d'image.
 
-        Seul l'objet sélectionné se tire ; ailleurs on trace, et un clic sélectionne.
+        Seul l'objet sélectionné se tire, par son bord s'il est rempli ou flouté ; ailleurs on trace,
+        et un clic sélectionne.
         """
         tolerance = 6 / echelle
         if double:
@@ -330,13 +331,18 @@ class Editeur:
                     geste.update(mode="poignee", indice=i, origine=o)
                     self.geste = geste
                     return
-        if o is not None and ob.touche(o, p, tolerance):
+        if o is not None and ob.prise(o, p, echelle):
             geste.update(mode="bouge", origine=o)
         else:
             geste.update(mode="trace")
             if self.outil != "texte":
                 geste["nouveau"] = self._neuf(self.outil, self._borner(p))
         self.geste = geste
+
+    def deplacable(self, p, echelle):
+        """Tirer depuis p déplacerait l'objet sélectionné."""
+        o = self.choisi
+        return o is not None and self.saisie is None and ob.prise(o, p, echelle)
 
     def bouger(self, p, maj=False):
         g = self.geste

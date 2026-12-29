@@ -51,17 +51,21 @@ def tourner(vue, operation):
     return x, y, l, h, k % 4, m
 
 
-def rogner(vue, rect):
-    """rect = (x, y, l, h) dans l'image affichée."""
+def vers_origine(vue, p):
+    """Un point de l'image affichée, dans le repère de la capture d'origine."""
     x, y, l, h, k, m = vue
     large, haut = dimensions(vue)
-    rx, ry, rl, rh = rect
-    coins = [(rx, ry), (rx + rl, ry + rh)]
     for _ in range(k):
-        coins = [point("gauche", c, large, haut) for c in coins]
+        p = point("gauche", p, large, haut)
         large, haut = haut, large
-    if m:
-        coins = [(large - cx, cy) for cx, cy in coins]
+    px, py = p
+    return x + (large - px if m else px), y + py
+
+
+def rogner(vue, rect):
+    """rect = (x, y, l, h) dans l'image affichée."""
+    rx, ry, rl, rh = rect
+    coins = vers_origine(vue, (rx, ry)), vers_origine(vue, (rx + rl, ry + rh))
     x0, x1 = sorted(c[0] for c in coins)
     y0, y1 = sorted(c[1] for c in coins)
-    return x + x0, y + y0, x1 - x0, y1 - y0, k, m
+    return x0, y0, x1 - x0, y1 - y0, vue[4], vue[5]

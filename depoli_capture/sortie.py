@@ -71,11 +71,8 @@ def _noms(dossier_, base, extension):
         n += 1
 
 
-def enregistrer(octets, dossier_, base, extension, creer=True):
-    """Fichier temporaire dans le même dossier, puis mise en place sans écraser. Rend le chemin."""
-    # Un dossier choisi qui manque (disque ou partage absent) n'est pas recréé : l'image irait ailleurs.
-    if creer:
-        os.makedirs(dossier_, exist_ok=True)
+def _brouillon(octets, dossier_):
+    """Les octets, complets et sur le disque, dans un fichier temporaire du dossier."""
     descripteur, brouillon = tempfile.mkstemp(prefix=".depoli-capture-", suffix=".tmp", dir=dossier_)
     try:
         with os.fdopen(descripteur, "wb") as f:
@@ -88,6 +85,19 @@ def enregistrer(octets, dossier_, base, extension, creer=True):
             f.write(octets)
             f.flush()
             os.fsync(f.fileno())
+    except BaseException:
+        os.unlink(brouillon)
+        raise
+    return brouillon
+
+
+def enregistrer(octets, dossier_, base, extension, creer=True):
+    """Fichier temporaire dans le même dossier, puis mise en place sans écraser. Rend le chemin."""
+    # Un dossier choisi qui manque (disque ou partage absent) n'est pas recréé : l'image irait ailleurs.
+    if creer:
+        os.makedirs(dossier_, exist_ok=True)
+    brouillon = _brouillon(octets, dossier_)
+    try:
         for cible in _noms(dossier_, base, extension):
             try:
                 os.link(brouillon, cible)
@@ -109,3 +119,49 @@ def enregistrer(octets, dossier_, base, extension, creer=True):
     finally:
         if os.path.exists(brouillon):
             os.unlink(brouillon)
+
+
+class OrigineRestee(OSError):
+    """Le nouveau fichier est en place, mais celui qu'il remplaçait n'a pas pu être retiré."""
+
+    def __init__(self, nouveau, ancien, cause):
+        super().__init__(cause.errno, cause.strerror)
+        self.nouveau, self.ancien = nouveau, ancien
+
+
+def intact(chemin, octets):
+    """Le fichier est encore, à l'octet près, celui qui avait été écrit."""
+    try:
+        if os.path.islink(chemin) or os.path.getsize(chemin) != len(octets):
+            return False
+        with open(chemin, "rb") as f:
+            return f.read() == octets
+    except OSError:
+        return False
+
+
+def remplacer(octets, ancien, octets_anciens, extension):
+    """Met les octets à la place du fichier ancien ; None s'il a changé depuis, et rien n'est alors touché.
+
+    Le nouveau est complet et en place avant que l'ancien disparaisse.
+    """
+    if not intact(ancien, octets_anciens):
+        return None
+    dossier_ = os.path.dirname(ancien)
+    base, ancienne = os.path.splitext(os.path.basename(ancien))
+    if ancienne == extension:
+        brouillon = _brouillon(octets, dossier_)
+        try:
+            os.replace(brouillon, ancien)
+        finally:
+            if os.path.exists(brouillon):
+                os.unlink(brouillon)
+        return ancien
+    nouveau = enregistrer(octets, dossier_, base, extension, creer=False)
+    try:
+        os.unlink(ancien)
+    except FileNotFoundError:
+        pass
+    except OSError as erreur:
+        raise OrigineRestee(nouveau, ancien, erreur) from erreur
+    return nouveau

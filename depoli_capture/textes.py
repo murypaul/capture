@@ -21,6 +21,8 @@ ECHEC_ENREGISTREMENT = "Enregistrement impossible"
 ECHEC_COPIE = "Non enregistré, copié"
 ECHEC_DETAIL = "Enregistrement impossible dans {} : {}"
 DIMENSIONS = "{} × {}"
+TITRE_RETOUCHE = "Dépoli Capture ({} × {})"
+ORIGINE_RESTEE = "Enregistré dans {}. L'image d'origine n'a pas pu être retirée : {} ({})"
 
 FICHIER_NOM = "Capture {date}"
 DOSSIER = "Captures"

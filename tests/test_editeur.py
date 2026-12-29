@@ -1,4 +1,4 @@
-"""Les cas classiques du CCTP (maquette/essais.js) sur le modèle de la retouche, sans fenêtre."""
+"""Les cas classiques de la retouche sur son modèle, sans fenêtre."""
 import unittest
 
 from depoli_capture import objets as ob, reglages
@@ -93,9 +93,10 @@ class Gestes(unittest.TestCase):
     def test_c2_23_objet_deplace_reste_rattrapable(self):
         e = neuf()
         tirer(e, (100, 100), (200, 200))
-        tirer(e, (150, 150), (4000, 4000))
+        tirer(e, (150, 100), (4000, 4000))
+        self.assertEqual(len(e.objets), 1)
         x, y, _, _ = ob.boite(e.objets[0])
-        self.assertTrue(x < 900 and y < 480, (x, y))
+        self.assertEqual((x, y), (896, 476))
 
     def test_c2_23_geste_interrompu(self):
         e = neuf()
@@ -105,8 +106,9 @@ class Gestes(unittest.TestCase):
         self.assertEqual((e.objets, e.geste), ((), None))
         tirer(e, (100, 100), (200, 200))
         avant = e.objets
-        e.appuyer((150, 150))
+        e.appuyer((150, 100))
         e.bouger((250, 250))
+        self.assertNotEqual(e.objets, avant)
         self.assertTrue(e.abandonner())
         self.assertEqual(e.objets, avant)
 
