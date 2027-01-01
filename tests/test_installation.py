@@ -1,4 +1,4 @@
-"""installer.sh et la touche Impr. écran, dans un dossier personnel jetable et des réglages en fichier."""
+"""installer.sh et les touches Impr. écran, dans un dossier personnel jetable et des réglages en fichier."""
 import json
 import os
 import pathlib
@@ -9,6 +9,7 @@ import unittest
 
 RACINE = pathlib.Path(__file__).resolve().parent.parent
 CINNAMON = "org.cinnamon.desktop.keybindings"
+TOUTES = "['Print', '<Shift>Print', '<Primary><Shift>Print']"
 PERSO = CINNAMON + ".custom-keybinding:/org/cinnamon/desktop/keybindings/custom-keybindings/{}/"
 
 
@@ -95,35 +96,45 @@ class Installation(Poste):
 @unittest.skipUnless(cinnamon(), "réglages de Cinnamon absents")
 class Touche(Poste):
     SYSTEME = CINNAMON + ".media-keys"
+    COMBINAISONS = {"area-screenshot": "['<Shift>Print']", "area-screenshot-clip": "['<Control><Shift>Print']",
+                    "screenshot-clip": "['<Control>Print']"}
 
     def test_c4_prise_puis_rendue(self):
         self.ecrire(CINNAMON, "custom-list", "['custom0', 'custom2']")
         self.ecrire(self.SYSTEME, "screenshot", "['Print', 'F9']")
         self.installer("--touche")
         self.assertEqual(self.lire(self.SYSTEME, "screenshot"), "['F9']")
-        self.assertEqual(self.lire(self.SYSTEME, "area-screenshot"), "['<Shift>Print']")
-        self.assertEqual(self.lire(CINNAMON, "custom-list"), "['custom0', 'custom2', 'custom1']")
+        for cle in self.COMBINAISONS:
+            self.assertEqual(self.lire(self.SYSTEME, cle), "[]")
+        self.assertEqual(self.lire(self.SYSTEME, "window-screenshot"), "['<Alt>Print']")
+        self.assertEqual(self.lire(CINNAMON, "custom-list"), "['custom0', 'custom2', 'custom1', 'custom3']")
         perso = PERSO.format("custom1")
-        self.assertEqual(self.lire(perso, "binding"), "['Print']")
+        self.assertEqual(self.lire(perso, "binding"), TOUTES)
         commande = self.lire(perso, "command")
+        self.assertEqual(self.lire(PERSO.format("custom3"), "binding"), "['<Primary>Print']")
+        self.assertEqual(self.lire(PERSO.format("custom3"), "command"), commande[:-1] + " --ecran'")
         self.assertIn("Mon\\\\ dossier", commande)      # une ligne de commande, chemin à espace protégé
 
         avant = self.etat.read_text()
         self.installer("--touche")                      # une mise à jour ne perd pas l'état d'origine
         self.assertEqual(self.etat.read_text(), avant)
-        self.assertEqual(self.lire(CINNAMON, "custom-list"), "['custom0', 'custom2', 'custom1']")
+        self.assertEqual(self.lire(CINNAMON, "custom-list"), "['custom0', 'custom2', 'custom1', 'custom3']")
 
         self.installer("--retirer")
         self.assertEqual(self.lire(self.SYSTEME, "screenshot"), "['Print', 'F9']")
         self.assertEqual(self.lire(CINNAMON, "custom-list"), "['custom0', 'custom2']")
-        self.assertEqual(self.lire(perso, "binding"), "[]")
+        for cle, valeur in self.COMBINAISONS.items():
+            self.assertEqual(self.lire(self.SYSTEME, cle), valeur)
+        for nom in ("custom1", "custom3"):
+            self.assertEqual(self.lire(PERSO.format(nom), "binding"), "[]")
         self.assertFalse(self.etat.exists())
 
     def test_c4_raccourci_efface_a_la_main_puis_repris(self):
         self.installer("--touche")
         self.ecrire(CINNAMON, "custom-list", "[]")
         self.installer("--touche")
-        self.assertEqual(json.loads(self.etat.read_text())["systeme"], {"screenshot": ["Print"]})
+        self.assertEqual(json.loads(self.etat.read_text())["systeme"]["screenshot"], ["Print"])
+        self.assertEqual(self.lire(CINNAMON, "custom-list"), "['custom0', 'custom1']")
         self.installer("--retirer")
         self.assertEqual(self.lire(self.SYSTEME, "screenshot"), "['Print']")
 
@@ -142,3 +153,72 @@ class Touche(Poste):
         self.assertEqual(self.lire(CINNAMON, "custom-list"), "['custom0']")
         self.assertEqual(self.lire(self.SYSTEME, "screenshot"), "['Print']")
         self.assertFalse(self.etat.exists())
+
+    def test_c4_depuis_la_0_1_0(self):
+        """Impr. écran seule déjà prise, notée dans l'ancien format : les combinaisons s'ajoutent."""
+        self.ecrire(self.SYSTEME, "screenshot", "[]")
+        self.ecrire(CINNAMON, "custom-list", "['custom0', 'custom1']")
+        perso = PERSO.format("custom1")
+        self.ecrire(perso, "name", "Dépoli Capture")
+        self.ecrire(perso, "command", "ancienne")
+        self.ecrire(perso, "binding", "['Print']")
+        self.etat.parent.mkdir(parents=True)
+        self.etat.write_text('{"raccourci": "custom1", "systeme": {"screenshot": ["Print"]}}')
+        self.installer()                                # sans --touche, rien ne change
+        self.assertEqual(self.lire(perso, "binding"), "['Print']")
+        self.installer("--touche")
+        self.assertEqual(self.lire(perso, "binding"), TOUTES)
+        self.assertNotIn("ancienne", self.lire(perso, "command"))
+        self.assertEqual(self.lire(CINNAMON, "custom-list"), "['custom0', 'custom1', 'custom2']")
+        self.installer("--retirer")
+        self.assertEqual(self.lire(self.SYSTEME, "screenshot"), "['Print']")
+        self.assertEqual(self.lire(CINNAMON, "custom-list"), "['custom0']")
+        for cle, valeur in self.COMBINAISONS.items():
+            self.assertEqual(self.lire(self.SYSTEME, cle), valeur)
+
+    def test_c4_retirer_depuis_la_0_1_0(self):
+        self.installer()
+        self.ecrire(self.SYSTEME, "screenshot", "[]")
+        self.ecrire(CINNAMON, "custom-list", "['custom0']")
+        self.ecrire(PERSO.format("custom0"), "name", "Dépoli Capture")
+        self.etat.parent.mkdir(parents=True)
+        self.etat.write_text('{"raccourci": "custom0", "systeme": {"screenshot": ["Print"]}}')
+        self.installer("--retirer")
+        self.assertEqual(self.lire(self.SYSTEME, "screenshot"), "['Print']")
+        self.assertEqual(self.lire(CINNAMON, "custom-list"), "[]")
+
+    def test_c4_combinaison_prise_par_un_autre_raccourci(self):
+        """Elle lui reste, quelle que soit la façon de l'écrire ; les autres sont données."""
+        self.ecrire(CINNAMON, "custom-list", "['custom0']")
+        self.ecrire(PERSO.format("custom0"), "name", "autre")
+        self.ecrire(PERSO.format("custom0"), "binding", "['<Shift><Control>Print', '<Ctrl>Print']")
+        self.ecrire(self.SYSTEME, "screenshot-clip", "[]")
+        r = self.installer("--touche")
+        self.assertIn("laissée : <Primary>Print", r.stdout)
+        self.assertEqual(self.lire(PERSO.format("custom1"), "binding"), "['Print', '<Shift>Print']")
+        self.assertEqual(self.lire(CINNAMON, "custom-list"), "['custom0', 'custom1']")
+        self.installer("--retirer")
+        self.assertEqual(self.lire(PERSO.format("custom0"), "binding"), "['<Shift><Control>Print', '<Ctrl>Print']")
+        self.assertEqual(self.lire(self.SYSTEME, "screenshot-clip"), "[]")
+
+    def test_c4_touches_changees_par_l_operateur_gardees(self):
+        self.installer("--touche")
+        zone = PERSO.format("custom0")
+        self.ecrire(zone, "binding", "['Print']")
+        self.ecrire(self.SYSTEME, "area-screenshot", "['<Shift>Print']")
+        self.installer("--touche")
+        self.assertEqual(self.lire(zone, "binding"), "['Print']")
+        self.assertEqual(self.lire(self.SYSTEME, "area-screenshot"), "['<Shift>Print']")
+
+    def test_c4_plusieurs_touches_sur_un_meme_reglage(self):
+        """Une origine entamée en deux fois est rendue entière."""
+        self.ecrire(self.SYSTEME, "screenshot", "['<Shift>Print']")
+        self.ecrire(CINNAMON, "custom-list", "['custom0']")
+        self.ecrire(PERSO.format("custom0"), "name", "Dépoli Capture")
+        self.ecrire(PERSO.format("custom0"), "binding", "['Print']")
+        self.etat.parent.mkdir(parents=True)
+        self.etat.write_text('{"raccourci": "custom0", "systeme": {"screenshot": ["Print", "<Shift>Print"]}}')
+        self.installer("--touche")
+        self.assertEqual(self.lire(self.SYSTEME, "screenshot"), "[]")
+        self.installer("--retirer")
+        self.assertEqual(self.lire(self.SYSTEME, "screenshot"), "['Print', '<Shift>Print']")

@@ -1,5 +1,6 @@
 """Tous les textes à l'écran et sur le terminal."""
 NOM = "Dépoli Capture"
+NOM_ECRAN = "Dépoli Capture, écran"
 DESCRIPTION = "Tracer une zone de l'écran et la coller."
 
 OPTION_ZONE = "tracer une zone (par défaut)"
@@ -75,8 +76,9 @@ ABANDONNER = "Abandonner la retouche"
 CONTINUER = "Continuer la retouche"
 UNITE = "px"
 
-TOUCHE_DONNEE = "Impr. écran lance Dépoli Capture."
-TOUCHE_RENDUE = "Impr. écran rendue à son usage d'avant."
+TOUCHE_DONNEE = "Impr. écran lance Dépoli Capture, de même avec Maj, Ctrl ou Ctrl+Maj."
+TOUCHE_LAISSEE = "Déjà prise par un autre raccourci, laissée : {}"
+TOUCHE_RENDUE = "Impr. écran et ses combinaisons rendues à leur usage d'avant."
 TOUCHE_BUREAU = "La touche ne se règle d'ici que sous Cinnamon. Ailleurs, la donner à depoli-capture dans les réglages du clavier."
 TOUCHE_PRISE = "Impr. écran sert déjà au raccourci « {} ». Le changer dans les réglages du clavier, puis relancer."
 TOUCHE_ETAT = "Fichier d'état illisible : {}"

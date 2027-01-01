@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Installe ou met à jour Dépoli Capture pour l'utilisateur courant, sans droits d'administration.
 #   ./installer.sh             installe ou met à jour
-#   ./installer.sh --touche    de même, et donne la touche Impr. écran à Dépoli Capture (Cinnamon)
-#   ./installer.sh --retirer   rend la touche, puis liste ce qui a été posé, sans rien supprimer
+#   ./installer.sh --touche    de même, et donne Impr. écran à Dépoli Capture, seule ou avec Maj,
+#                              Ctrl, Ctrl+Maj (Cinnamon)
+#   ./installer.sh --retirer   rend ces touches, puis liste ce qui a été posé, sans rien supprimer
 # Dossier : DEPOLI_CAPTURE_APP, sinon celui de l'installation en place, sinon ~/.local/share/depoli-capture.
 #
 # Dossier d'installation : versions/<n>/, courante -> versions/<n>. La nouvelle version est essayée à

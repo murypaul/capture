@@ -77,7 +77,7 @@ cd capture
 
 Sans git : télécharger le code source de la [dernière version](https://github.com/murypaul/capture/releases/latest), décompresser, puis lancer `./installer.sh`.
 
-`--touche` donne la touche Impr. écran à Dépoli Capture, sous Cinnamon. Sans cette option, la touche ne change pas ; sur un autre bureau, la donner à `depoli-capture` dans les réglages du clavier. Maj, Ctrl ou Alt + Impr. écran gardent leur usage.
+`--touche` donne à Dépoli Capture, sous Cinnamon, Impr. écran seule et avec Maj, Ctrl ou Ctrl+Maj. Une combinaison déjà prise par un autre raccourci personnel lui reste, et le script le dit ; si c'est Impr. écran seule, rien ne change. Avec Alt, la touche garde son usage (fenêtre active). Sans cette option, aucune touche ne change ; sur un autre bureau, les donner à `depoli-capture` dans les réglages du clavier.
 
 Si un paquet du système manque, le script s'arrête et donne la commande pour l'installer.
 
@@ -87,17 +87,18 @@ Essayé sur Linux Mint 22 (Cinnamon, X11). Sous Wayland, le programme affiche un
 
 ### Mise à jour
 
-`git pull`, puis `./installer.sh`. Les versions précédentes restent sur le disque. Le script les liste.
+`git pull`, puis `./installer.sh`. Les touches déjà données restent ; depuis la 0.1.0, `./installer.sh --touche` ajoute les combinaisons. Les versions précédentes restent sur le disque. Le script les liste.
 
 ### Retrait
 
-`./installer.sh --retirer` rend la touche à son usage d'avant et liste les fichiers et dossiers à effacer. Il ne les supprime pas.
+`./installer.sh --retirer` rend les touches à leur usage d'avant et liste les fichiers et dossiers à effacer. Il ne les supprime pas.
 
 ## Touches
 
 | Action | Touche |
 |---|---|
-| Capturer (avec `--touche`) | Impr. écran |
+| Capturer une zone (avec `--touche`) | Impr. écran, Maj+Impr. écran, Ctrl+Maj+Impr. écran |
+| Capturer l'écran sous la souris (avec `--touche`) | Ctrl+Impr. écran |
 | Écran sous la souris | Impr. écran ou Entrée, pendant la capture |
 | Tous les écrans | Ctrl+A, pendant la capture |
 | Retoucher sans copier | Maj tenue au relâchement |

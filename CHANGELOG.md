@@ -4,6 +4,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 
 ## [Non publié]
 
+### Ajouté
+
+- `installer.sh --touche` donne aussi Maj, Ctrl et Ctrl+Maj + Impr. écran à Dépoli Capture ; `--retirer` les rend.
+
 ### Corrigé
 
 - Menu des applications : une seule entrée, sous « Graphisme ».
