@@ -4,6 +4,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et les n
 
 ## [Non publié]
 
+## [0.2.0] - 2027-01-01
+
 ### Ajouté
 
 - `installer.sh --touche` donne aussi Maj, Ctrl et Ctrl+Maj + Impr. écran à Dépoli Capture ; `--retirer` les rend.
@@ -24,5 +26,6 @@ Première version publiée.
 - Le presse-papiers suit la retouche, sans jamais remontrer de lui-même ce qui était caché ou rogné.
 - `installer.sh` : installation dans le dossier personnel, entrée de menu, icône ; `--touche` donne Impr. écran à Dépoli Capture sous Cinnamon, `--retirer` la rend.
 
-[Non publié]: https://github.com/murypaul/capture/compare/v0.1.0...HEAD
+[Non publié]: https://github.com/murypaul/capture/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/murypaul/capture/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/murypaul/capture/releases/tag/v0.1.0
